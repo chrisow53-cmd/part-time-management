@@ -19,20 +19,40 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 // ---- API ----
+let activeRequests = 0;
+function setGlobalLoading(active) {
+  const loader = document.getElementById('global-loader');
+  if (loader) loader.classList.toggle('active', active);
+}
+
+export function spinner(label = 'Loading…', size = 22) {
+  return html`<div class="loading-state" role="status">
+    <span class="spinner-ring" style="width:${size}px;height:${size}px"></span>
+    ${label ? html`<span class="loading-label">${label}</span>` : ''}
+  </div>`;
+}
+
 export async function api(url, { method = 'GET', body } = {}) {
-  const res = await fetch(url, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-    credentials: 'same-origin',
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`);
-    err.status = res.status;
-    throw err;
+  activeRequests++;
+  setGlobalLoading(true);
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  } finally {
+    activeRequests = Math.max(0, activeRequests - 1);
+    if (activeRequests === 0) setGlobalLoading(false);
   }
-  return data;
 }
 
 // ---- toasts ----
@@ -81,19 +101,227 @@ export function confirmDialog(message, okLabel = 'Confirm', danger = false) {
   });
 }
 
-// ---- formatting ----
-const dFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-const tFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-export const fmtDate = (iso) => dFmt.format(new Date(iso));
-export const fmtTime = (iso) => tFmt.format(new Date(iso));
+/**
+ * Reusable 'Textarea with Quick-Add Chips' component.
+ * Visual style and layout matches dynamic quick-add chips bar.
+ *
+ * @param {Object} props
+ * @param {string} [props.label] - Display label for the field
+ * @param {string} [props.placeholder] - Placeholder text inside the textarea
+ * @param {string[]} [props.chips] - Dynamic array of quick-add chip strings
+ * @param {string} [props.name] - Form field name
+ * @param {string} [props.value] - Initial textarea value
+ * @param {number} [props.rows=3] - Number of visible text rows
+ * @param {string} [props.id] - Optional custom DOM ID
+ * @param {string} [props.hint] - Optional helper text
+ * @param {string} [props.separator=', '] - Separator used when appending chips
+ * @param {boolean} [props.required=false] - Whether the textarea is required
+ * @param {string} [props.className=''] - Additional CSS classes
+ * @returns {Safe} HTML template markup
+ */
+export function textareaWithChips({
+  label = '',
+  placeholder = '',
+  chips = [],
+  name = '',
+  value = '',
+  rows = 3,
+  id = '',
+  hint = '',
+  separator = ', ',
+  required = false,
+  className = '',
+  disabled = false,
+  readonly = false,
+} = {}) {
+  const uid = id || (name ? `ta-chips-${name}` : `ta-chips-${Math.random().toString(36).slice(2, 9)}`);
+  const isLocked = disabled || readonly;
+  return html`
+    <div class="field-with-chips ${className}" data-chip-field="${uid}">
+      ${label ? html`<label class="label chips-label" for="${uid}"><b>${label}</b>${isLocked ? html` <span class="badge-locked">🔒 Locked</span>` : ''}</label>` : ''}
+      ${hint ? html`<p class="hint">${hint}</p>` : ''}
+      <textarea
+        id="${uid}"
+        ${name ? `name="${name}"` : ''}
+        rows="${rows}"
+        class="chips-textarea ${isLocked ? 'input-locked' : ''}"
+        placeholder="${placeholder}"
+        ${required ? 'required' : ''}
+        ${readonly ? 'readonly' : ''}
+        ${disabled ? 'disabled' : ''}
+      >${value || ''}</textarea>
+      ${!isLocked && chips && chips.length ? html`
+        <div class="quick-add-chips-bar" role="group" aria-label="Quick-add options">
+          ${chips.map((c) => html`
+            <button
+              type="button"
+              class="quick-add-chip"
+              data-target="${uid}"
+              data-chip="${c}"
+              data-sep="${separator}"
+              title="Add &ldquo;${c}&rdquo;"
+            >+ ${c}</button>
+          `)}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+/** Global click delegator for any quick-add chips */
+export function initQuickAddChips(root = document) {
+  root.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('.quick-add-chip');
+    if (!btn) return;
+    ev.preventDefault();
+    const targetId = btn.dataset.target;
+    const chipText = btn.dataset.chip;
+    const sep = btn.dataset.sep != null ? btn.dataset.sep : ', ';
+    const ta = document.getElementById(targetId) || btn.closest('.field-with-chips')?.querySelector('textarea');
+    if (!ta || !chipText) return;
+
+    const current = ta.value.trim();
+    if (!current) {
+      ta.value = chipText;
+    } else {
+      const clean = current.replace(/[.,;]+$/, '');
+      ta.value = `${clean}${sep}${chipText}`;
+    }
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    ta.dispatchEvent(new Event('change', { bubbles: true }));
+    ta.focus();
+    if (typeof ta.setSelectionRange === 'function') {
+      const len = ta.value.length;
+      ta.setSelectionRange(len, len);
+    }
+  });
+}
+
+/** Fullscreen Image Lightbox with Exit Button, Direct Download & New Tab Action */
+export function imageLightbox(src, title = 'Photo Preview', options = {}) {
+  if (!src) return;
+  const safeTitle = String(title || 'Image Preview').trim();
+  const rawFilename = options.filename || `${safeTitle.toLowerCase().replace(/[^a-z0-9_-]+/g, '_') || 'image'}.png`;
+  const filename = rawFilename.endsWith('.png') || rawFilename.endsWith('.jpg') || rawFilename.endsWith('.jpeg') ? rawFilename : `${rawFilename}.png`;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'lightbox-backdrop';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-modal', 'true');
+  wrap.setAttribute('aria-label', safeTitle);
+
+  wrap.innerHTML = `
+    <div class="lightbox-toolbar">
+      <div class="lightbox-info">
+        <h3 class="lightbox-title">${safeTitle}</h3>
+        ${options.subtitle ? `<span class="lightbox-sub">${options.subtitle}</span>` : ''}
+      </div>
+      <div class="lightbox-actions">
+        <button type="button" class="btn btn-primary btn-sm lightbox-btn-dl" id="lb-dl" title="Download image to your device">
+          ${icons.download || '📥'} <span>Download</span>
+        </button>
+        <a href="${src}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm lightbox-btn-tab" title="Open full image in new tab">
+          ${icons.external || '↗'} <span>Open</span>
+        </a>
+        <button type="button" class="btn btn-ghost btn-sm lightbox-close-btn" id="lb-close" title="Exit viewer (Esc)">
+          ${icons.x} <span>Exit</span>
+        </button>
+      </div>
+    </div>
+    <div class="lightbox-stage">
+      <img src="${src}" alt="${safeTitle}" class="lightbox-img" draggable="false">
+    </div>
+    ${options.note ? `<div class="lightbox-caption">${options.note}</div>` : ''}
+  `;
+
+  // Prevent background scrolling while modal is open
+  const prevOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+
+  const close = () => {
+    wrap.classList.add('lightbox-closing');
+    setTimeout(() => wrap.remove(), 130);
+    document.body.style.overflow = prevOverflow;
+    document.removeEventListener('keydown', onKey);
+    options.onClose?.();
+  };
+
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+  };
+
+  // Download handler supporting data URIs, local images, or external blobs
+  const dlBtn = wrap.querySelector('#lb-dl');
+  if (dlBtn) {
+    dlBtn.onclick = (e) => {
+      e.stopPropagation();
+      try {
+        const a = document.createElement('a');
+        a.href = src;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast('Download started!');
+      } catch (err) {
+        window.open(src, '_blank');
+      }
+    };
+  }
+
+  // Close handlers
+  wrap.querySelector('#lb-close').onclick = (e) => {
+    e.stopPropagation();
+    close();
+  };
+
+  wrap.addEventListener('click', (e) => {
+    if (e.target === wrap || e.target.classList.contains('lightbox-stage')) {
+      close();
+    }
+  });
+
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(wrap);
+  return { el: wrap, close };
+}
+
+// ---- formatting (Malaysian format: DD/MM/YYYY) ----
+export function fmtDate(iso, withWeekday = false) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  const dStr = `${day}/${month}/${year}`;
+  if (withWeekday) {
+    const wd = d.toLocaleDateString('en-MY', { weekday: 'short' });
+    return `${wd}, ${dStr}`;
+  }
+  return dStr;
+}
+
+export function fmtTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
 export const fmtDateTime = (iso) => `${fmtDate(iso)}, ${fmtTime(iso)}`;
+
 export function fmtRange(start, end) {
   const s = new Date(start), e = new Date(end);
   return s.toDateString() === e.toDateString()
     ? `${fmtDate(start)} · ${fmtTime(start)} – ${fmtTime(end)}`
     : `${fmtDateTime(start)} – ${fmtDateTime(end)}`;
 }
-export const money = (n) => `${state.meta.currency}${Number(n).toLocaleString(undefined, { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+export const money = (n) => {
+  const cur = state.meta.currency || 'RM';
+  const sep = /[A-Za-z]/.test(cur) ? ' ' : '';
+  return `${cur}${sep}${Number(n).toLocaleString(undefined, { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+};
 export const payLabel = (e) => `${money(e.pay)} / ${e.pay_unit}`;
 export const fmtDistance = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
 export function toLocalInput(iso) {
@@ -128,6 +356,15 @@ export const icons = {
   image: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>',
   task: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>',
   warn: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  list: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
+  chevronDown: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+  chevronRight: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+  checkCircle: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+  hourglass: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+  download: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  external: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
 };
 
 const RANK_ICONS = {
@@ -155,7 +392,7 @@ export function avatar(src, name, size = 40) {
 }
 
 export const statusChip = (s) => {
-  const labels = { pending: 'Pending', approved: 'Approved', rejected: 'Not selected', cancelled: 'Cancelled', open: 'Open', closed: 'Closed' };
+  const labels = { pending: 'Pending', approved: 'Approved', rejected: 'Not selected', cancelled: 'Cancelled', waitlisted: 'Waitlisted', open: 'Open', closed: 'Closed' };
   return html`<span class="chip chip-${s}">${labels[s] || s}</span>`;
 };
 
@@ -248,6 +485,10 @@ export function termsBlock(e) {
 /** When a task is due (Date), or null if it can be done any time during the shift. */
 export const taskDueAt = (t, e) => (t.due_min == null ? null : new Date(new Date(e.start_at).getTime() + t.due_min * 6e4));
 export function taskDueLabel(t, e) {
+  if (t.repeat_min != null) {
+    const span = t.repeat_min % 60 === 0 ? `${t.repeat_min / 60} hr` : `${t.repeat_min} min`;
+    return `Recurring every ${span} during shift`;
+  }
   if (t.due_min == null) return 'Any time during the shift';
   const at = fmtTime(taskDueAt(t, e).toISOString());
   if (t.due_min === 0) return `At the start (${at})`;

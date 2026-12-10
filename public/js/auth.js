@@ -6,7 +6,7 @@ export function renderAuth(mode = 'login', role = 'worker') {
   mount($('#app'), html`
     <div class="auth">
       <section class="auth-hero">
-        <div class="brand brand-lg">ShiftCrew</div>
+        <div class="brand brand-lg"><img src="/logo.png" class="brand-logo-lg" alt=""><span>ShiftCrew</span></div>
         <h1>Run your part-time crew without the <em>group-chat chaos.</em></h1>
         <ul class="hero-points">
           <li><b>Organisers</b> post events with location, time, pay and dress code, pick crew, and rate them after.</li>

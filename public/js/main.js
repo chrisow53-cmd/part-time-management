@@ -1,4 +1,4 @@
-import { state, api, html, mount, $, $$, avatar, rankBadge, toast } from './ui.js';
+import { state, api, html, mount, $, $$, avatar, rankBadge, toast, initQuickAddChips } from './ui.js';
 import { renderAuth } from './auth.js';
 import * as admin from './admin.js';
 import * as worker from './worker.js';
@@ -9,8 +9,8 @@ const NAV = {
     { href: '#/crew', label: 'Crew & ranks', match: /^\/crew/ },
   ],
   worker: [
+    { href: '#/shifts', label: 'Dashboard', match: /^\/(shifts|$)/ },
     { href: '#/jobs', label: 'Find jobs', match: /^\/jobs/ },
-    { href: '#/shifts', label: 'My shifts', match: /^\/shifts/ },
     { href: '#/rank', label: 'My rank', match: /^\/rank/ },
     { href: '#/profile', label: 'Profile', match: /^\/profile/ },
   ],
@@ -29,7 +29,10 @@ function shell() {
     : html`<span class="who-role">Organiser</span><span class="who-name">${state.user.name}</span>`;
   mount($('#app'), html`
     <header class="topbar">
-      <a class="brand" href="#/">ShiftCrew</a>
+      <a class="brand" href="${role === 'worker' ? '#/shifts' : '#/events'}">
+        <img src="/logo.png" class="brand-logo" alt="">
+        <span>ShiftCrew</span>
+      </a>
       <nav class="nav nav-top">${NAV[role].map((n) => html`<a href="${n.href}" data-nav="${n.href}">${n.label}</a>`)}</nav>
       <div class="who">${who}
         ${state.user.can_organise ? html`<button class="btn btn-ghost btn-sm switch" id="switch-role">${role === 'admin' ? 'Part-timer view' : 'Organiser view'}</button>` : ''}
@@ -89,5 +92,6 @@ export async function render() {
 
 window.addEventListener('hashchange', render);
 window.addEventListener('unhandledrejection', (e) => toast(e.reason?.message || 'Something went wrong', 'error'));
+initQuickAddChips();
 
-refreshMe().then(render).catch(() => mount($('#app'), html`<div class="boot">Cannot reach the server. Is it running?</div>`));
+refreshMe().then(render).catch(() => mount($('#app'), html`<div class="boot"><span class="spinner-ring"></span><span>Cannot reach the server. Is it running?</span></div>`));

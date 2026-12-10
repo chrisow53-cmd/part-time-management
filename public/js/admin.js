@@ -4,6 +4,7 @@ import {
   rankBadge, rankByKey, stars, avatar, statusChip, empty, tagChips, termsBlock, lateMinutes,
   taskDueLabel, taskDueAt, taskLate,
   dedRules, ruleCharge, expectedPay, payEstimate, bindPayEstimate, fmtHours, payDueDate,
+  imageLightbox, textareaWithChips,
 } from './ui.js';
 import { chatPage } from './chat.js';
 import { siteMap, pickerMap, geocode } from './map.js';
@@ -39,7 +40,7 @@ async function eventsList(view) {
         ${isLive(e) ? html`<span class="chip chip-live">Live now</span>` : statusChip(e.status)}
       </div>
       <div class="meta">
-        <span>${raw(icons.clock)}${fmtRange(e.start_at, e.end_at)}</span>
+        <span class="meta-datetime">${raw(icons.clock)} ${fmtRange(e.start_at, e.end_at)}</span>
         <span>${raw(icons.pin)}${e.location_name}</span>
         <span>${raw(icons.cash)}${payLabel(e)}</span>
       </div>
@@ -88,7 +89,10 @@ async function eventForm(view, id) {
     e = { title: '', description: '', location_name: '', lat: null, lng: null, radius_m: 200,
       start_at: start.toISOString(), end_at: end.toISOString(), pay: '', pay_unit: 'hour',
       dress_code: '', slots: 5, min_rank: 'rookie', status: 'open',
-      skills: '', languages: '', payment_days: 14, terms: state.meta.defaultTerms, deduction_rules: null };
+      skills: '', languages: '', payment_days: 14, terms: state.meta.defaultTerms, deduction_rules: null,
+      category: 'Event', batches: 1, call_time_min: 30, outfit_head_to_toe: '', required_certs: '',
+      venue_type: 'outdoor', pic_name: '', pic_phone: '', rundown: '', checklists: '', quantity_targets: '',
+      whatsapp_group_link: '', telegram_chat_id: '' };
   }
 
   mount(view, html`
@@ -96,36 +100,89 @@ async function eventForm(view, id) {
     <div class="page-head"><h1>${id ? 'Edit event' : 'New event'}</h1></div>
     <form id="ev-form" class="form form-cols" novalidate>
       <section class="card form-section">
-        <h2>Basics</h2>
+        <h2>Basics &amp; Categorization</h2>
         <label class="field"><span class="label">Event / campaign title</span>
           <input name="title" value="${e.title}" placeholder="e.g. Mall Roadshow — Product Sampling" required></label>
+        
+        <div class="field-row">
+          <label class="field"><span class="label">Job Category</span>
+            <select name="category">
+              ${['Mascot', 'Flyering', 'Event', 'Promote'].map((c) => html`<option value="${c}" ${(e.category || 'Event') === c ? 'selected' : ''}>${c}</option>`)}
+            </select>
+          </label>
+          <label class="field"><span class="label">Batch count</span>
+            <select name="batches">
+              ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((b) => html`<option value="${b}" ${(e.batches || 1) === b ? 'selected' : ''}>${b} Batch${b > 1 ? 'es' : ''}</option>`)}
+            </select>
+          </label>
+        </div>
+
+        <div class="field-row">
+          <label class="field"><span class="label">Person-in-Charge (PIC) Name</span>
+            <input name="pic_name" value="${e.pic_name || ''}" placeholder="e.g. Lead Supervisor or Organiser Name">
+          </label>
+          <label class="field"><span class="label">PIC Phone / WhatsApp</span>
+            <input name="pic_phone" value="${e.pic_phone || ''}" placeholder="e.g. +60 12-345 6789">
+          </label>
+        </div>
+
         <label class="field"><span class="label">Job description</span>
           <textarea name="description" rows="4" placeholder="What will crew do? Briefing time, meals, breaks…">${e.description}</textarea></label>
-        <div class="field-row">
+        <div class="field-row" id="single-schedule-row">
           <label class="field"><span class="label">Start</span><input type="datetime-local" name="start_at" value="${toLocalInput(e.start_at)}" required></label>
           <label class="field"><span class="label">End</span><input type="datetime-local" name="end_at" value="${toLocalInput(e.end_at)}" required></label>
         </div>
+        <div id="batch-schedules-wrap" class="batch-schedules-wrap" hidden></div>
         <div class="field-row">
-          <label class="field"><span class="label">Pay (${state.meta.currency})</span>
-            <input type="number" name="pay" min="0" step="0.01" value="${e.pay}" placeholder="0.00" required></label>
-          <label class="field"><span class="label">Paid per</span>
-            <select name="pay_unit">${['hour', 'day', 'shift'].map((u) => html`<option value="${u}" ${e.pay_unit === u ? 'selected' : ''}>${u}</option>`)}</select></label>
+          <label class="field"><span class="label">Call Time (Minutes prior · Unpaid)</span>
+            <input type="number" name="call_time_min" min="0" max="180" value="${e.call_time_min ?? 30}" placeholder="30">
+            <span class="hint">Crew must report early for briefing. Call time is unpaid.</span>
+          </label>
+          <div class="field">
+            <span class="label">Expected Payout (${state.meta.currency})</span>
+            <div class="field-row" style="margin: 0;">
+              <input type="number" name="pay" min="0" step="0.01" value="${e.pay}" placeholder="0.00" required>
+              <select name="pay_unit">${['hour', 'day', 'shift'].map((u) => html`<option value="${u}" ${e.pay_unit === u ? 'selected' : ''}>${u}</option>`)}</select>
+            </div>
+          </div>
         </div>
         <div class="field-row">
-          <label class="field"><span class="label">Crew needed</span><input type="number" name="slots" min="1" max="1000" value="${e.slots}" required></label>
+          <label class="field" id="single-slots-field"><span class="label">Crew needed</span><input type="number" name="slots" min="1" max="1000" value="${e.slots}" required></label>
           <label class="field"><span class="label">Minimum rank</span>
             <select name="min_rank">${[...state.meta.ranks].reverse().map((r) =>
               html`<option value="${r.key}" ${e.min_rank === r.key ? 'selected' : ''}>${r.key === 'rookie' ? 'Anyone (Rookie+)' : `${r.name} and above`}</option>`)}</select></label>
         </div>
-        <label class="field"><span class="label">Clothing / dress code</span>
-          <textarea name="dress_code" rows="2" placeholder="e.g. Black T-shirt, black jeans, white sneakers">${e.dress_code}</textarea>
-          <span class="presets">${DRESS_PRESETS.map((p) => html`<button type="button" class="preset" data-preset="${p}">+ ${p}</button>`)}</span></label>
+        ${textareaWithChips({
+          name: 'outfit_head_to_toe',
+          label: 'Head-to-Toe Outfit Requirements',
+          placeholder: 'e.g. Plain black polo, black formal trousers, black covered formal shoes (strictly no sneakers)',
+          chips: DRESS_PRESETS,
+          value: e.outfit_head_to_toe || e.dress_code || '',
+          rows: 3,
+        })}
+        ${textareaWithChips({
+          name: 'required_certs',
+          label: 'Required Documents / Certifications',
+          placeholder: 'e.g. Typhoid vaccination cert, Food handling training, IC copy',
+          chips: ['Typhoid cert', 'Food handling cert', 'First Aid / CPR', 'CIDB Green Card', 'Driver license (GDL)', 'Valid IC copy'],
+          value: e.required_certs || '',
+          rows: 2,
+        })}
         <label class="field field-inline"><input type="checkbox" name="open" ${e.status === 'open' ? 'checked' : ''}>
           <span>Open for applications</span></label>
       </section>
 
       <section class="card form-section">
-        <h2>Location &amp; check-in area</h2>
+        <h2>Location &amp; Geofencing</h2>
+        <label class="field"><span class="label">Venue Type &amp; Geofence Preset</span>
+          <select name="venue_type" id="venue-preset">
+            <option value="outdoor" ${(e.venue_type || 'outdoor') === 'outdoor' ? 'selected' : ''}>Outdoor Booth / Street Event (80m radius)</option>
+            <option value="indoor" ${(e.venue_type || 'outdoor') === 'indoor' ? 'selected' : ''}>Standard Indoor / Plaza (150m radius)</option>
+            <option value="mall" ${(e.venue_type || 'outdoor') === 'mall' ? 'selected' : ''}>Shopping Mall / Multi-Wing (350m radius)</option>
+            <option value="convention" ${(e.venue_type || 'outdoor') === 'convention' ? 'selected' : ''}>Convention Centre / Expo Arena (600m radius)</option>
+            <option value="custom" ${(e.venue_type || 'outdoor') === 'custom' ? 'selected' : ''}>Custom Radius</option>
+          </select>
+        </label>
         <label class="field"><span class="label">Location name / address</span>
           <input name="location_name" value="${e.location_name}" placeholder="e.g. Main Atrium, City Mall" required></label>
         <div class="search-row">
@@ -137,8 +194,47 @@ async function eventForm(view, id) {
         <div id="picker" class="map map-tall"></div>
         <p class="hint" id="pin-hint">${e.lat != null ? '' : 'Click the map to drop a pin where crew should check in.'}</p>
         <label class="field"><span class="label">Check-in radius: <b id="radius-val">${e.radius_m} m</b></span>
-          <input type="range" name="radius_m" min="50" max="1000" step="10" value="${e.radius_m}">
-          <span class="hint">Crew can only check in when their phone's GPS is inside this circle.</span></label>
+          <input type="range" name="radius_m" id="radius-input" min="30" max="1000" step="10" value="${e.radius_m}">
+          <span class="hint">Crew can only check in when their phone's live GPS dot is inside this circle.</span></label>
+      </section>
+
+      <section class="card form-section">
+        <h2>Shift Execution: Rundown, Checklists &amp; Quantities</h2>
+        <label class="field"><span class="label">Chronological Event Rundown (one item per line: HH:MM - Title - Optional Note)</span>
+          <textarea name="rundown" rows="4" placeholder="09:30 - Call Time &amp; Briefing - Mandatory briefing &amp; attire check&#10;10:00 - Shift Starts - Station setup&#10;14:00 - Lunch Rotation - 30 min break&#10;18:00 - Shift Ends - Final tally &amp; checkout">${(() => {
+            try {
+              if (typeof e.rundown === 'string' && e.rundown.startsWith('[')) {
+                return JSON.parse(e.rundown).map((r) => `${r.time} - ${r.title}${r.note ? ` - ${r.note}` : ''}`).join('\n');
+              }
+            } catch {}
+            return e.rundown || '';
+          })()}</textarea>
+          <span class="hint">Crew will see this schedule with the active time block highlighted.</span>
+        </label>
+
+        <label class="field"><span class="label">Tap-to-Complete Shift Checklists (one task per line)</span>
+          <textarea name="checklists" rows="3" placeholder="Arrive in designated head-to-toe attire&#10;Receive briefing from PIC&#10;Station / booth setup ready&#10;Clean up area and handover to PIC">${(() => {
+            try {
+              if (typeof e.checklists === 'string' && e.checklists.startsWith('[')) {
+                return JSON.parse(e.checklists).join('\n');
+              }
+            } catch {}
+            return e.checklists || '';
+          })()}</textarea>
+          <span class="hint">Simple tap-to-complete tasks for crew during their shift.</span>
+        </label>
+
+        <label class="field"><span class="label">Quantity Reporting Targets (comma-separated, e.g. Flyers Given, Samples Handed, Visitors)</span>
+          <input name="quantity_targets" value="${(() => {
+            try {
+              if (typeof e.quantity_targets === 'string' && e.quantity_targets.startsWith('[')) {
+                return JSON.parse(e.quantity_targets).map((q) => q.name || q).join(', ');
+              }
+            } catch {}
+            return e.quantity_targets || '';
+          })()}" placeholder="e.g. Flyers Distributed, Samples Handed Out, Customer Leads">
+          <span class="hint">Part-timers will have live counter buttons on their dashboard to report these numbers.</span>
+        </label>
       </section>
 
       <section class="card form-section">
@@ -168,6 +264,18 @@ async function eventForm(view, id) {
           <span class="hint">Part-timers see these amounts in a pay calculator before applying. When you deduct pay, you pick from this list.</span></div>
       </section>
 
+      <section class="card form-section">
+        <h2>Group Chats &amp; Bot Automations</h2>
+        <label class="field"><span class="label">WhatsApp Group Link</span>
+          <input name="whatsapp_group_link" value="${e.whatsapp_group_link || ''}" placeholder="https://chat.whatsapp.com/...">
+          <span class="hint">Approved crew see a direct button on their dashboard to join this WhatsApp briefing group.</span>
+        </label>
+        <label class="field"><span class="label">Telegram Chat ID (Channel or Group)</span>
+          <input name="telegram_chat_id" value="${e.telegram_chat_id || ''}" placeholder="e.g. -1001234567890">
+          <span class="hint">Send instant broadcast announcements to your Telegram group directly from this organiser dashboard.</span>
+        </label>
+      </section>
+
       <div class="form-actions">
         <a class="btn btn-ghost" href="${id ? `#/events/${id}` : '#/events'}">Cancel</a>
         <button class="btn btn-primary" type="submit">${id ? 'Save changes' : 'Create event'}</button>
@@ -175,12 +283,124 @@ async function eventForm(view, id) {
     </form>`);
 
   const form = $('#ev-form');
+  let existingBatches = [];
+  try {
+    existingBatches = Array.isArray(e.batch_schedules) ? e.batch_schedules : JSON.parse(e.batch_schedules || '[]');
+  } catch { existingBatches = []; }
+
+  const renderBatchInputs = () => {
+    // Preserve any edits already typed into existing batch rows before re-rendering
+    const currentRows = [...$$('[data-batch-row]', form)];
+    if (currentRows.length) {
+      existingBatches = currentRows.map((row, idx) => ({
+        batch: idx + 1,
+        label: row.querySelector('.batch-label').value.trim() || `Batch ${idx + 1}`,
+        roles: row.querySelector('.batch-roles').value.trim(),
+        start_at: row.querySelector('.batch-start').value,
+        end_at: row.querySelector('.batch-end').value,
+        slots: Number(row.querySelector('.batch-slots').value) || 1,
+      }));
+    }
+
+    const count = Number(form.elements.batches.value) || 1;
+    const wrap = $('#batch-schedules-wrap');
+    const singleSched = $('#single-schedule-row');
+    const singleSlots = $('#single-slots-field');
+    if (count <= 1) {
+      wrap.hidden = true;
+      mount(wrap, '');
+      singleSched.hidden = false;
+      singleSlots.hidden = false;
+      return;
+    }
+    wrap.hidden = false;
+    singleSched.hidden = true;
+    singleSlots.hidden = true;
+
+    const baseStart = form.elements.start_at.value || toLocalInput(e.start_at);
+    const baseEnd = form.elements.end_at.value || toLocalInput(e.end_at);
+    const baseSlots = Math.max(1, Math.ceil((Number(form.elements.slots.value) || 4) / count));
+
+    const rows = Array.from({ length: count }, (_, idx) => {
+      const saved = existingBatches[idx] || {};
+      const startVal = saved.start_at
+        ? (saved.start_at.includes('T') && saved.start_at.length <= 16 ? saved.start_at : toLocalInput(saved.start_at))
+        : baseStart;
+      const endVal = saved.end_at
+        ? (saved.end_at.includes('T') && saved.end_at.length <= 16 ? saved.end_at : toLocalInput(saved.end_at))
+        : baseEnd;
+      return {
+        batch: idx + 1,
+        label: saved.label || `Batch ${idx + 1}`,
+        roles: saved.roles || '',
+        start_at: startVal,
+        end_at: endVal,
+        slots: saved.slots || baseSlots,
+      };
+    });
+
+    mount(wrap, html`
+      <div class="batch-editor-header">
+        <span class="label">Batch Schedules, Roles &amp; Slots (${count} Batches)</span>
+        <span class="hint">Part-timers see one event post and pick their preferred batch. Leave roles blank to use the main event roles.</span>
+      </div>
+      <div class="batch-editor-grid">
+        ${rows.map((r) => html`
+          <div class="batch-editor-row" data-batch-row="${r.batch}">
+            <div class="field-row">
+              <label class="field">
+                <span class="label">Batch ${r.batch} Label</span>
+                <input class="batch-label" value="${r.label}" maxlength="60" placeholder="e.g. Batch ${r.batch} (Morning)">
+              </label>
+              <label class="field">
+                <span class="label">Crew Slots</span>
+                <input class="batch-slots" type="number" min="1" max="1000" value="${r.slots}" required>
+              </label>
+            </div>
+            <label class="field">
+              <span class="label">Role / Skills for Batch ${r.batch} (optional)</span>
+              <input class="batch-roles" value="${r.roles}" maxlength="200" placeholder="e.g. Flyering, Marketing, Setup Crew">
+            </label>
+            <div class="field-row">
+              <label class="field">
+                <span class="label">Start</span>
+                <input class="batch-start" type="datetime-local" value="${r.start_at}" required>
+              </label>
+              <label class="field">
+                <span class="label">End</span>
+                <input class="batch-end" type="datetime-local" value="${r.end_at}" required>
+              </label>
+            </div>
+          </div>
+        `)}
+      </div>
+    `);
+  };
+  form.elements.batches.onchange = renderBatchInputs;
+  renderBatchInputs();
   let coords = e.lat != null ? { lat: e.lat, lng: e.lng } : null;
   const picker = pickerMap($('#picker'), {
     lat: e.lat, lng: e.lng, radius: e.radius_m,
     onChange: (lat, lng) => { coords = { lat, lng }; $('#pin-hint').textContent = `Pinned at ${lat.toFixed(5)}, ${lng.toFixed(5)} — drag the pin to adjust.`; },
   });
   form.elements.radius_m.oninput = () => { $('#radius-val').textContent = `${form.elements.radius_m.value} m`; picker.setRadius(Number(form.elements.radius_m.value)); };
+
+  const venuePreset = $('#venue-preset');
+  if (venuePreset) {
+    venuePreset.onchange = () => {
+      const v = venuePreset.value;
+      let r = 150;
+      if (v === 'outdoor') r = 80;
+      else if (v === 'indoor') r = 150;
+      else if (v === 'mall') r = 350;
+      else if (v === 'convention') r = 600;
+      if (v !== 'custom') {
+        form.elements.radius_m.value = r;
+        $('#radius-val').textContent = `${r} m`;
+        picker.setRadius(r);
+      }
+    };
+  }
 
   $('#terms-default').onclick = () => { form.elements.terms.value = state.meta.defaultTerms; };
 
@@ -228,13 +448,6 @@ async function eventForm(view, id) {
     form.elements[name].onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addTags(kind); } };
   }
 
-  for (const b of $$('[data-preset]')) {
-    b.onclick = () => {
-      const t = form.elements.dress_code;
-      t.value = t.value.trim() ? `${t.value.trim().replace(/[.,]$/, '')}, ${b.dataset.preset}` : b.dataset.preset;
-    };
-  }
-
   const search = () => busy($('#geo-go'), async () => {
     const q = $('#geo-q').value.trim();
     if (!q) return;
@@ -262,10 +475,54 @@ async function eventForm(view, id) {
     f.skills = [...fd.getAll('skill'), ...splitTags(f.skills_other)];
     f.languages = [...fd.getAll('language'), ...splitTags(f.languages_other)];
     if (!coords) return toast('Drop a pin on the map for the check-in location.', 'error');
+
+    // Parse rundown lines
+    const rawRundown = form.elements.rundown ? form.elements.rundown.value.trim() : '';
+    const rundownList = rawRundown ? rawRundown.split('\n').map((line) => {
+      const parts = line.split('-').map((s) => s.trim());
+      return { time: parts[0] || '09:00', title: parts[1] || 'Rundown Item', note: parts.slice(2).join(' - ') || '' };
+    }).filter((r) => r.title) : [];
+
+    // Parse checklists lines
+    const rawChecklists = form.elements.checklists ? form.elements.checklists.value.trim() : '';
+    const checklistsList = rawChecklists ? rawChecklists.split('\n').map((s) => s.trim()).filter(Boolean) : [];
+
+    // Parse quantity targets
+    const rawQty = form.elements.quantity_targets ? form.elements.quantity_targets.value.trim() : '';
+    const qtyList = rawQty ? rawQty.split(',').map((s) => ({ name: s.trim() })).filter((q) => q.name) : [];
+
+    const batchCount = Number(f.batches) || 1;
+    let batchSchedules = [];
+    let finalStart = f.start_at && new Date(f.start_at).toISOString();
+    let finalEnd = f.end_at && new Date(f.end_at).toISOString();
+    let finalSlots = Number(f.slots) || 1;
+    if (batchCount > 1) {
+      batchSchedules = [...$$('[data-batch-row]', form)].map((row, idx) => ({
+        batch: idx + 1,
+        label: row.querySelector('.batch-label').value.trim() || `Batch ${idx + 1}`,
+        roles: row.querySelector('.batch-roles').value.trim(),
+        start_at: new Date(row.querySelector('.batch-start').value).toISOString(),
+        end_at: new Date(row.querySelector('.batch-end').value).toISOString(),
+        slots: Number(row.querySelector('.batch-slots').value) || 1,
+      }));
+      if (batchSchedules.length) {
+        finalStart = new Date(Math.min(...batchSchedules.map((x) => new Date(x.start_at).getTime()))).toISOString();
+        finalEnd = new Date(Math.max(...batchSchedules.map((x) => new Date(x.end_at).getTime()))).toISOString();
+        finalSlots = batchSchedules.reduce((sum, x) => sum + x.slots, 0);
+      }
+    }
+
     const body = {
       ...f, ...coords,
-      start_at: f.start_at && new Date(f.start_at).toISOString(),
-      end_at: f.end_at && new Date(f.end_at).toISOString(),
+      whatsapp_group_link: f.whatsapp_group_link ? f.whatsapp_group_link.trim() : null,
+      telegram_chat_id: f.telegram_chat_id ? f.telegram_chat_id.trim() : null,
+      rundown: JSON.stringify(rundownList),
+      checklists: JSON.stringify(checklistsList),
+      quantity_targets: JSON.stringify(qtyList),
+      start_at: finalStart,
+      end_at: finalEnd,
+      slots: finalSlots,
+      batch_schedules: JSON.stringify(batchSchedules),
       status: form.elements.open.checked ? 'open' : 'closed',
       deduction_rules: JSON.stringify(readDedRows()),
     };
@@ -279,12 +536,290 @@ async function eventForm(view, id) {
 
 // ---------------------------------------------------------------- manage one event
 
+export function cvModal(url, name) {
+  const isImg = /\.(jpg|jpeg|png|webp|gif)$/i.test(url) || (url && url.startsWith('data:image/'));
+  const m = modal(html`
+    <div class="cv-modal-wrap">
+      <div class="row-between" style="align-items:center;">
+        <h3 style="margin:0;">📄 ${name || 'Worker Curriculum Vitae (CV)'}</h3>
+        <a href="${url}" download="${name || 'resume'}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">Download Original</a>
+      </div>
+      <div class="cv-frame-box">
+        ${isImg
+          ? html`<img src="${url}" alt="${name || 'Resume'}" class="cv-img-preview">`
+          : html`<iframe src="${url}" class="cv-frame" title="CV Viewer"></iframe>`}
+      </div>
+    </div>
+  `, { wide: true });
+}
+
+function payAdjustModal(a, e, onDone) {
+  const gross = a.earnings ? a.earnings.gross : expectedPay(e);
+  const initialDeduct = a.deduction || 0;
+  const initialBonus = a.bonus_amount || 0;
+  const initialNote = a.adjustment_note || a.deduction_reason || '';
+
+  const m = modal(html`
+    <h2>Pay Adjustment · ${a.name}</h2>
+    <p class="muted">Adjust pay for violations (deductions) or performance/overtime (bonuses).</p>
+    <form id="adj-form" class="form">
+      <div class="field-row">
+        <label class="field">
+          <span class="label">Deductions (RM)</span>
+          <input type="number" name="deduction" min="0" step="0.5" value="${initialDeduct}" placeholder="0.00">
+          <span class="hint">Formatted as negative deductions (-RM)</span>
+        </label>
+        <label class="field">
+          <span class="label">Bonus / Additions (RM)</span>
+          <input type="number" name="bonus_amount" min="0" step="0.5" value="${initialBonus}" placeholder="0.00">
+          <span class="hint">Formatted as positive additions (+RM)</span>
+        </label>
+      </div>
+
+      <label class="field">
+        <span class="label">Adjustment Reason / Notes</span>
+        <input name="adjustment_note" value="${initialNote}" placeholder="e.g. Attire penalty (-RM20), Overtime allowance (+RM30)">
+      </label>
+
+      <div class="calc-breakdown-box">
+        <span style="font-size:.8rem;font-weight:700;text-transform:uppercase;color:var(--muted);">Calculation Breakdown</span>
+        <div class="calc-step-row">
+          <span>Expected Base Pay:</span>
+          <b>${money(gross)}</b>
+        </div>
+        <div class="calc-step-row" style="color:#dc2626;">
+          <span>Deductions:</span>
+          <b id="calc-deduct">-RM ${initialDeduct.toFixed(2)}</b>
+        </div>
+        <div class="calc-step-row" style="color:#059669;">
+          <span>Bonus / Additions:</span>
+          <b id="calc-bonus">+RM ${initialBonus.toFixed(2)}</b>
+        </div>
+        <div class="calc-step-row calc-step-total">
+          <span>Final Payout Amount:</span>
+          <b id="calc-final" style="color:var(--brand);">${money(Math.max(0, gross - initialDeduct + initialBonus))}</b>
+        </div>
+      </div>
+
+      <div class="callout small" style="margin-bottom:12px;">
+        <strong>Target Bank Account:</strong> ${a.bank_name || 'Bank'} · <code>${a.bank_account_no || 'No account yet'}</code> (${a.bank_account_name || a.name})
+      </div>
+
+      <div class="row-end">
+        <button type="button" class="btn btn-ghost" id="adj-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Adjustment</button>
+      </div>
+    </form>
+  `);
+
+  const form = $('#adj-form', m.el);
+  $('#adj-cancel', m.el).onclick = () => m.close();
+
+  const updateCalc = () => {
+    const d = Math.max(0, Number(form.elements.deduction.value) || 0);
+    const b = Math.max(0, Number(form.elements.bonus_amount.value) || 0);
+    $('#calc-deduct', m.el).textContent = `-RM ${d.toFixed(2)}`;
+    $('#calc-bonus', m.el).textContent = `+RM ${b.toFixed(2)}`;
+    $('#calc-final', m.el).textContent = money(Math.max(0, gross - d + b));
+  };
+  form.elements.deduction.oninput = updateCalc;
+  form.elements.bonus_amount.oninput = updateCalc;
+
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    const deduction = Math.max(0, Number(form.elements.deduction.value) || 0);
+    const bonus_amount = Math.max(0, Number(form.elements.bonus_amount.value) || 0);
+    const adjustment_note = form.elements.adjustment_note.value.trim();
+
+    busy(ev.submitter, async () => {
+      await api(`/api/admin/applications/${a.id}/adjust`, {
+        method: 'POST',
+        body: { deduction, bonus_amount, adjustment_note },
+      });
+      m.close();
+      toast('Pay adjustment saved.');
+      onDone();
+    });
+  };
+}
+
+function markPaidModal(a, e, onDone) {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const gross = a.earnings ? a.earnings.gross : expectedPay(e);
+  const finalPay = a.final_payout_amount != null ? a.final_payout_amount : Math.max(0, gross - (a.deduction || 0) + (a.bonus_amount || 0));
+
+  const m = modal(html`
+    <h2>Mark Paid · ${a.name}</h2>
+    <p class="muted">Confirm payout disbursement for this crew member.</p>
+    <form id="mark-paid-form" class="form">
+      <label class="field">
+        <span class="label">Disbursement Payment Date *</span>
+        <input type="date" name="paid_at" value="${todayStr}" required>
+        <span class="hint">Recorded in the audit trail and worker's payout history.</span>
+      </label>
+      <div class="callout small" style="margin-bottom:12px;">
+        <strong>Disbursement Bank Target:</strong> ${a.bank_name || 'Bank'} · <code>${a.bank_account_no || '—'}</code> (${a.bank_account_name || a.name})<br>
+        <strong>Final Amount Disbursed:</strong> <b style="color:var(--brand);font-size:1.05rem;">${money(finalPay)}</b>
+      </div>
+      <div class="row-end">
+        <button type="button" class="btn btn-ghost" id="mp-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Confirm Marked as Paid</button>
+      </div>
+    </form>
+  `);
+  $('#mp-cancel', m.el).onclick = () => m.close();
+  $('#mark-paid-form', m.el).onsubmit = (ev) => {
+    ev.preventDefault();
+    const paid_at = ev.target.elements.paid_at.value;
+    busy(ev.submitter, async () => {
+      await api(`/api/admin/applications/${a.id}/paid`, {
+        method: 'POST',
+        body: { paid: true, paid_at },
+      });
+      m.close();
+      toast(`Marked as paid on ${fmtDate(paid_at)}.`);
+      onDone();
+    });
+  };
+}
+
+const STRENGTH_TAGS = [
+  'Punctual', 'Proactive', 'Great Sales', 'Leadership',
+  'Good Communication', 'Team Player', 'Fast Learner', 'Neat Attire'
+];
+
+function rateModal(a, onDone) {
+  let curScore = a.score_10 != null ? Number(a.score_10) : (a.stars ? Math.round(a.stars * 2 * 10) / 10 : 8.0);
+  let strengths = [];
+  try {
+    strengths = Array.isArray(a.strengths) ? a.strengths : JSON.parse(a.strengths || '[]');
+  } catch {
+    strengths = typeof a.strengths === 'string' ? a.strengths.split(',').map((s) => s.trim()) : [];
+  }
+
+  const m = modal(html`
+    <h2>Rate ${a.name} (10-Point System)</h2>
+    <p class="muted">Score from 1.0 to 10.0. Select strength classifications and internal organiser notes.</p>
+    <form id="rate-form" class="form">
+      <div class="rating-10-slider-wrap">
+        <div class="rating-10-display">
+          <span class="rating-10-num" id="rate-num">${curScore.toFixed(1)}</span>
+          <span style="font-size:1.1rem;font-weight:700;color:var(--muted);">/ 10.0</span>
+        </div>
+        <input type="range" class="rating-10-slider" id="rate-range" min="1" max="10" step="0.5" value="${curScore}">
+      </div>
+
+      <div class="field">
+        <span class="label">Strength Classifications</span>
+        <div class="strengths-grid" id="strengths-pick">
+          ${STRENGTH_TAGS.map((tag) => html`
+            <span class="strength-pill ${strengths.includes(tag) ? 'selected' : ''}" data-strength="${tag}">
+              ${tag}
+            </span>`)}
+        </div>
+      </div>
+
+      <div class="notes-internal-box">
+        <span style="font-size:.84rem;font-weight:700;color:var(--warn);">🔒 Internal Organiser Notes (Private - Not visible to crew)</span>
+        <label class="field" style="margin:0;">
+          <span class="label" style="font-size:.8rem;">Positive Strengths / Highlights</span>
+          <textarea name="internal_positive_notes" rows="2" placeholder="e.g. Excellent upsell ability, proactive in assisting customers">${a.internal_positive_notes || ''}</textarea>
+        </label>
+        <label class="field" style="margin:0;">
+          <span class="label" style="font-size:.8rem;">Areas for Improvement / Watch-outs</span>
+          <textarea name="internal_negative_notes" rows="2" placeholder="e.g. Slouched occasionally, arrived right on call time">${a.internal_negative_notes || ''}</textarea>
+        </label>
+      </div>
+
+      <label class="field" style="margin-top:8px;">
+        <span class="label">Public Feedback Review <small class="muted">(Unlocked to crew after 5 shifts)</small></span>
+        <textarea name="comment" rows="3" placeholder="Constructive review seen by the crew member...">${a.rating_comment || a.comment || ''}</textarea>
+      </label>
+
+      <label class="field" style="margin-top:8px;">
+        <span class="label">Promote / Demote Rank <small class="muted">(Optional — overrides shift experience)</small></span>
+        <select name="promote_rank" id="rate-promote-rank">
+          <option value="">Keep current (${a.stats?.rank?.name || 'Rookie'})</option>
+          ${[...state.meta.ranks].reverse().map((r) => html`<option value="${r.key}">${r.name}</option>`)}
+          <option value="auto">Reset to Automatic (by shifts &amp; rating)</option>
+        </select>
+      </label>
+      <label class="field" id="rate-rank-reason-field" hidden>
+        <span class="label">Reason for Rank Change *</span>
+        <input name="rank_reason" id="rate-rank-reason" maxlength="500" placeholder="Explain why this part-timer is being promoted/demoted...">
+      </label>
+
+      <button class="btn btn-primary btn-block" type="submit">Save 10-Point Rating</button>
+    </form>
+  `, { wide: true });
+
+  const range = $('#rate-range', m.el);
+  const num = $('#rate-num', m.el);
+  range.oninput = () => {
+    num.textContent = Number(range.value).toFixed(1);
+  };
+
+  const selectedStrengths = new Set(strengths);
+  for (const pill of $$('[data-strength]', m.el)) {
+    pill.onclick = () => {
+      const tag = pill.dataset.strength;
+      if (selectedStrengths.has(tag)) {
+        selectedStrengths.delete(tag);
+        pill.classList.remove('selected');
+      } else {
+        selectedStrengths.add(tag);
+        pill.classList.add('selected');
+      }
+    };
+  }
+
+  const promoteSel = $('#rate-promote-rank', m.el);
+  const rankReasonField = $('#rate-rank-reason-field', m.el);
+  const rankReasonInput = $('#rate-rank-reason', m.el);
+  if (promoteSel) {
+    promoteSel.onchange = () => {
+      const hasChange = !!promoteSel.value;
+      rankReasonField.hidden = !hasChange;
+      rankReasonInput.required = hasChange;
+      if (!hasChange) rankReasonInput.value = '';
+    };
+  }
+
+  $('#rate-form', m.el).onsubmit = (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.target);
+    const body = {
+      score_10: Number(range.value),
+      strengths: JSON.stringify([...selectedStrengths]),
+      internal_positive_notes: fd.get('internal_positive_notes'),
+      internal_negative_notes: fd.get('internal_negative_notes'),
+      comment: fd.get('comment'),
+      promote_rank: fd.get('promote_rank') || undefined,
+      rank_reason: fd.get('rank_reason') || undefined,
+    };
+    busy(ev.submitter, async () => {
+      const res = await api(`/api/admin/applications/${a.id}/rate`, { method: 'POST', body });
+      m.close();
+      toast(`Rating saved! ${a.name} scored ${body.score_10.toFixed(1)}/10.`);
+      onDone();
+    });
+  };
+}
+
 async function eventManage(view, id) {
-  const { event: e, applications, tasks, submissions, messageCount } = await api(`/api/admin/events/${id}`);
+  const { event: e, applications, tasks, submissions, messageCount, quantities } = await api(`/api/admin/events/${id}`);
   const by = (s) => applications.filter((a) => a.status === s);
-  const pending = by('pending'), crew = by('approved');
+  const pending = by('pending'), crew = by('approved'), waitlisted = by('waitlisted');
+  const substitutes = applications.filter((a) => a.replacement_status === 'pending' || a.replacement_worker_id);
   const others = applications.filter((a) => ['rejected', 'cancelled'].includes(a.status));
   const ended = new Date(e.end_at) <= new Date();
+  let currentCrewFilter = 'all';
+  let currentBatchFilter = 'all';
+  let batchList = [];
+  try {
+    batchList = Array.isArray(e.batch_schedules) ? e.batch_schedules : JSON.parse(e.batch_schedules || '[]');
+  } catch { batchList = []; }
+
   const reload = () => eventManage(view, id);
 
   const who = (a, withRole = false) => html`
@@ -292,11 +827,12 @@ async function eventManage(view, id) {
       ${avatar(a.avatar, a.name, 44)}
       <span class="person-text"><b>${a.name}</b>
         <span class="person-sub">${a.stats ? rankBadge(a.stats.rank) : ''}
-          ${a.stats?.ratedJobs ? html`${stars(a.stats.avgStars)} <span class="muted">${a.stats.avgStars.toFixed(1)} · ${a.stats.ratedJobs} rated</span>` : html`<span class="muted">No ratings yet</span>`}</span>
+          ${(e.batches || 1) > 1 ? html`<span class="job-badge-batch" style="font-size:.68rem;padding:1px 6px;">Batch ${a.batch_number || 1}</span>` : ''}
+          ${a.score_10 != null ? html`<span class="rating-10-badge">★ ${Number(a.score_10).toFixed(1)}/10</span>` : a.stats?.avgScore10 ? html`<span class="rating-10-badge">★ ${a.stats.avgScore10.toFixed(1)}/10</span>` : (a.stats?.ratedJobs && a.stats?.avgStars != null) ? html`${stars(a.stats.avgStars)} <span class="muted">${a.stats.avgStars.toFixed(1)}</span>` : html`<span class="muted">No ratings yet</span>`}</span>
         ${withRole && a.chosen_roles ? roleChips(a.chosen_roles) : ''}
       </span>
     </button>`;
-  // Event languages, ticked exactly where the applicant said they speak it.
+
   const speaks = (list, chosen) => {
     const have = new Set(splitTags(chosen).map((s) => s.toLowerCase()));
     return html`<span class="tags">${splitTags(list).map((l) => have.has(l.toLowerCase())
@@ -317,57 +853,129 @@ async function eventManage(view, id) {
   };
 
   const crewRow = (a) => html`
-    <div class="crew-row">
+    <div class="crew-row" style="flex-wrap: wrap;">
       ${who(a, true)}
+      <div class="crew-cell">
+        <span class="cell-label">Briefing</span>
+        ${a.briefing_checked_in_at
+          ? html`<span class="chip chip-approved">✓ In ${fmtTime(a.briefing_checked_in_at)}</span>`
+          : html`<span class="chip chip-rejected">⚠️ Missed</span>`}
+        ${!a.briefing_checked_in_at && !a.checkin_at
+          ? html`<div style="margin-top: 4px;"><button class="btn btn-ghost btn-sm btn-danger-text" data-kick-briefing="${a.id}">Kick for Missing</button></div>`
+          : ''}
+      </div>
       <div class="crew-cell"><span class="cell-label">Check in</span>${proof(a, 'checkin')}</div>
       <div class="crew-cell"><span class="cell-label">Check out</span>${proof(a, 'checkout')}</div>
       <div class="crew-cell"><span class="cell-label">Pay</span>
-        ${a.earnings ? html`<b>${money(a.earnings.amount)}</b><small>${a.earnings.hours} h${a.earnings.deduction ? html` · <span class="warn">−${money(a.earnings.deduction)}</span>` : ''}</small>` : html`<span class="muted">—</span>`}
-        ${a.deduction ? html`<small class="warn" title="${a.deduction_reason}">${a.deduction_reason}</small>` : ''}
-        ${a.checkin_at ? html`<button class="link-btn small" data-deduct="${a.id}">${a.deduction ? 'Edit deduction' : 'Deduct pay'}</button>` : ''}</div>
+        ${a.earnings ? html`<b>${money(a.final_payout_amount != null ? a.final_payout_amount : a.earnings.amount)}</b><small>${a.earnings.hours} h${a.deduction ? html` · <span class="warn">−${money(a.deduction)}</span>` : ''}${a.bonus_amount ? html` · <span class="ok">+${money(a.bonus_amount)}</span>` : ''}</small>` : html`<span class="muted">—</span>`}
+        ${a.deduction || a.bonus_amount ? html`<small class="muted">${a.adjustment_note || a.deduction_reason || ''}</small>` : ''}
+        ${a.checkin_at ? html`<button class="link-btn small" data-adjust="${a.id}">Adjust pay</button>` : ''}</div>
       <div class="crew-cell crew-actions">
-        ${a.stars != null
-          ? html`<button class="rated" data-rate="${a.id}" title="Edit rating">${stars(a.stars)}<small>${a.stars.toFixed(1)} · edit</small></button>`
+        ${a.score_10 != null || a.stars != null
+          ? html`<button class="rating-10-badge" data-rate="${a.id}" title="Edit rating">★ ${(a.score_10 != null ? Number(a.score_10) : a.stars * 2).toFixed(1)}/10</button>`
           : a.checkout_at || ended
             ? html`<button class="btn btn-primary btn-sm" data-rate="${a.id}">Rate</button>`
             : !a.checkin_at ? html`<button class="btn btn-ghost btn-sm" data-status="${a.id}" data-to="pending">Remove</button>` : html`<span class="chip chip-live">On shift</span>`}
+        <a href="#/crew/${a.worker_id}" class="btn btn-ghost btn-sm" title="View full work &amp; rating history">History</a>
+      </div>
+
+      ${a.early_checkout_reason ? html`
+        <div class="callout callout-warn" style="width: 100%; margin-top: 6px;">
+          ⚠️ <strong>Early Checkout (${fmtTime(a.checkout_at)}):</strong> “${a.early_checkout_reason}”
+        </div>` : ''}
+
+      ${a.withdrawal_requested ? html`
+        <div class="callout callout-warn" style="width: 100%; margin-top: 8px;">
+          <strong>⚠️ Late Withdrawal Request (&lt;24h):</strong> “${a.withdrawal_reason || 'Emergency notice'}”
+          <div style="margin-top: 6px;">
+            <button class="btn btn-ghost btn-sm btn-danger-text" data-status="${a.id}" data-to="cancelled">Acknowledge &amp; Cancel Slot</button>
+          </div>
+        </div>` : ''}
+
+      ${a.replacement_status === 'pending' ? html`
+        <div class="replacement-box" style="width: 100%; margin-top: 8px;">
+          <strong>🔄 Substitute Nominated:</strong> ${a.replacement_worker_name || 'Nominee'}
+          ${a.replacement_note ? html`<br><small class="muted">Note: “${a.replacement_note}”</small>` : ''}
+          <div class="row" style="margin-top: 6px; gap: 6px;">
+            <button class="btn btn-primary btn-sm" data-rep-approve="${a.id}">Approve Substitute</button>
+            <button class="btn btn-ghost btn-sm" data-rep-reject="${a.id}">Decline</button>
+          </div>
+        </div>` : a.replacement_status ? html`
+        <div class="replacement-box" style="width: 100%; margin-top: 8px;">
+          <strong>Substitute Transfer:</strong> ${a.replacement_worker_name || 'Nominee'} · <span class="chip ${a.replacement_status === 'approved' ? 'chip-approved' : 'chip-rejected'}">${a.replacement_status}</span>
+        </div>` : ''}
+    </div>`;
+
+  const applicantRow = (a) => html`
+    <div class="list-row">
+      ${who(a)}
+      <div class="app-mid">
+        ${a.note ? html`<p class="note">“${a.note}”</p>` : ''}
+        ${a.chosen_roles ? html`<div class="match"><small class="muted">Wants to do</small>${roleChips(a.chosen_roles)}</div>`
+          : e.skills ? html`<div class="match"><small class="muted">Skills</small>${tagChips(e.skills, `${a.skills || ''} ${a.experience || ''}`)}</div>` : ''}
+        ${e.languages ? html`<div class="match"><small class="muted">Speaks</small>${a.chosen_languages != null || a.chosen_roles ? speaks(e.languages, a.chosen_languages) : tagChips(e.languages, a.languages)}</div>` : ''}
+      </div>
+      <div class="row">
+        <button class="btn btn-ghost btn-sm" data-status="${a.id}" data-to="rejected">Decline</button>
+        <button class="btn btn-primary btn-sm" data-status="${a.id}" data-to="approved" ${crew.length >= e.slots ? 'disabled title="All slots filled"' : ''}>Approve</button>
       </div>
     </div>`;
 
-  // Everyone who worked (checked in) gets a payment line once they have checked out or the event is over.
-  const payRows = crew.filter((a) => a.checkin_at && (a.checkout_at || ended));
-  const netOf = (a) => (a.earnings ? a.earnings.amount : 0);
-  const toPay = payRows.filter((a) => !a.paid_at).reduce((n, a) => n + netOf(a), 0);
-  const payDetails = (a) => {
-    if (!a.pay_method) return html`<span class="warn small">${raw(icons.warn)} No payment details in their profile yet</span>`;
-    return html`<span class="pay-details"><b>${a.pay_method}${a.bank_name ? ` · ${a.bank_name}` : ''}</b>
-      <span class="pay-acct"><code>${a.bank_account_no}</code><button type="button" class="link-btn small" data-copy="${a.bank_account_no}">Copy</button></span>
-      <small class="muted">${a.bank_account_name}</small></span>`;
-  };
-  const payRow = (a) => html`<div class="pay-row ${a.paid_at ? 'is-paid' : ''}">
-    ${who(a)}
-    <div class="crew-cell"><span class="cell-label">To pay</span>
-      ${a.earnings ? html`<b>${money(a.earnings.amount)}</b><small>${money(a.earnings.gross)} for ${fmtHours(a.earnings.hours)}${a.earnings.deduction ? html` · <span class="warn">−${money(a.earnings.deduction)}</span>` : ''}</small>`
-        : html`<span class="muted">No check-out</span>`}</div>
-    <div class="crew-cell">${payDetails(a)}</div>
-    <div class="crew-cell crew-actions">${a.paid_at
-      ? html`<span class="chip chip-approved">Paid ${fmtDate(a.paid_at)}</span><button class="link-btn small" data-paid="${a.id}" data-to="0">Undo</button>`
-      : html`<button class="btn btn-primary btn-sm" data-paid="${a.id}" data-to="1">Mark paid</button>`}</div>
-  </div>`;
+  const waitlistRow = (a) => html`
+    <div class="list-row">
+      ${who(a)}
+      <div class="app-mid">
+        <span class="chip chip-waitlisted">Waitlist Queue</span>
+        ${a.note ? html`<p class="note">“${a.note}”</p>` : ''}
+        ${a.chosen_roles ? html`<div class="match"><small class="muted">Wants</small>${roleChips(a.chosen_roles)}</div>` : ''}
+      </div>
+      <div class="row">
+        <button class="btn btn-ghost btn-sm" data-status="${a.id}" data-to="rejected">Decline</button>
+        <button class="btn btn-primary btn-sm" data-status="${a.id}" data-to="approved">Promote / Approve</button>
+      </div>
+    </div>`;
 
+  const substituteRow = (a) => html`
+    <div class="list-row">
+      ${who(a)}
+      <div class="app-mid">
+        <strong>🔄 Substitute Request:</strong> ${a.replacement_worker_name || 'Nominee'}
+        ${a.replacement_note ? html`<p class="note">“${a.replacement_note}”</p>` : ''}
+        <span class="chip ${a.replacement_status === 'approved' ? 'chip-approved' : a.replacement_status === 'rejected' ? 'chip-rejected' : 'chip-pending'}">${a.replacement_status || 'pending'}</span>
+      </div>
+      <div class="row">
+        ${a.replacement_status === 'pending' ? html`
+          <button class="btn btn-ghost btn-sm" data-rep-reject="${a.id}">Decline</button>
+          <button class="btn btn-primary btn-sm" data-rep-approve="${a.id}">Approve</button>` : ''}
+      </div>
+    </div>`;
+
+  // Settlement rows
+  const payRows = crew.filter((a) => a.checkin_at && (a.checkout_at || ended));
+  const netOf = (a) => (a.final_payout_amount != null ? a.final_payout_amount : (a.earnings ? a.earnings.amount : expectedPay(e)));
+  const toPay = payRows.filter((a) => !a.paid_at).reduce((n, a) => n + netOf(a), 0);
+
+  // Photo / Drive tasks rows
   const taskRow = (t) => {
     const subs = submissions.filter((s) => s.task_id === t.id && crew.some((a) => a.id === s.application_id));
     const waiting = crew.filter((a) => !subs.some((s) => s.application_id === a.id));
     const due = taskDueAt(t, e);
     const overdue = due && due < new Date() && waiting.some((a) => a.checkin_at);
+    const isDrive = t.task_type === 'drive';
     return html`<div class="task-row">
-      <div class="task-info"><b>${t.title}</b>
+      <div class="task-info">
+        <b>${t.title} ${isDrive ? html`<span class="tag" style="margin-left:4px;">Google Drive</span>` : ''}</b>
         <small class="${overdue ? 'warn' : 'muted'}">${raw(icons.clock)} ${taskDueLabel(t, e)}${overdue ? ' · overdue' : ''}</small>
-        ${t.instructions ? html`<small class="task-instr">${t.instructions}</small>` : ''}</div>
+        ${t.instructions ? html`<small class="task-instr">${t.instructions}</small>` : ''}
+        ${isDrive && t.drive_url ? html`<small><a href="${t.drive_url}" target="_blank" rel="noopener">Open Drive folder</a></small>` : ''}
+      </div>
       <div class="task-shots">
         <span class="chip ${crew.length && !waiting.length ? 'chip-approved' : ''}">${subs.length}/${crew.length} done</span>
         ${subs.map((s) => {
           const a = crew.find((x) => x.id === s.application_id);
+          if (isDrive) {
+            return html`<span class="chip chip-approved" title="${a.name} · ${fmtTime(s.created_at)}">✓ ${a.name.split(' ')[0]}</span>`;
+          }
           return html`<button class="shot ${taskLate(t, e, s) ? 'shot-late' : ''}" data-shot="${s.id}" title="${a.name} · ${fmtTime(s.created_at)}">
             <img src="${s.photo}" alt="${a.name}"><span>${a.name.split(' ')[0]}</span></button>`;
         })}
@@ -382,137 +990,536 @@ async function eventManage(view, id) {
 
   const checkPoints = crew.filter((a) => a.checkin_at).map((a) => ({ lat: a.checkin_lat, lng: a.checkin_lng, label: `${a.name} · in ${fmtTime(a.checkin_at)}` }));
 
-  mount(view, html`
-    <a class="back" href="#/events">${raw(icons.back)} All events</a>
-    <div class="page-head">
-      <div>
-        <h1>${e.title}</h1>
-        <p class="muted">${isLive(e) ? html`<span class="chip chip-live">Live now</span> ` : ''}${statusChip(e.status)} · ${fmtRange(e.start_at, e.end_at)}</p>
+  // Color-Coded Audit Matrix Table
+  const renderAuditTable = () => {
+    let checklistDefs = [];
+    try { checklistDefs = typeof e.checklists === 'string' ? JSON.parse(e.checklists || '[]') : (e.checklists || []); } catch { checklistDefs = []; }
+    const totalChk = checklistDefs.length || 4;
+
+    return html`
+      <div class="audit-actions-bar">
+        <a href="/api/admin/events/${id}/export/payouts.xls" class="btn btn-primary btn-sm" download="payouts_${id}.xls">
+          📥 Download Final Payout List (.xls)
+        </a>
+        <a href="/api/admin/events/${id}/export/audit.csv" class="btn btn-ghost btn-sm" download="audit_${id}.csv">
+          📥 Download Audit Data (.csv)
+        </a>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-export-photos">
+          📷 Download Submitted Photos
+        </button>
       </div>
-      <div class="row">
-        <a class="btn btn-primary" href="#/events/${id}/chat">${raw(icons.chat)} Group chat${messageCount ? html` <span class="count">${messageCount}</span>` : ''}</a>
-        <a class="btn btn-ghost" href="#/events/${id}/edit">Edit</a>
-        <button class="btn btn-ghost" id="toggle-open">${e.status === 'open' ? 'Close applications' : 'Reopen'}</button>
-        <button class="btn btn-ghost btn-danger-text" id="del">Delete</button>
-      </div>
-    </div>
 
-    <div class="detail-grid">
-      <section class="card">
-        <dl class="facts">
-          <div><dt>${raw(icons.pin)} Where</dt><dd>${e.location_name}<small>Check-in radius ${e.radius_m} m</small></dd></div>
-          <div><dt>${raw(icons.cash)} Pay</dt><dd>${payLabel(e)}</dd></div>
-          <div><dt>${raw(icons.shirt)} Dress code</dt><dd>${e.dress_code || '—'}</dd></div>
-          <div><dt>${raw(icons.users)} Crew</dt><dd>${crew.length} of ${e.slots} filled${e.min_rank !== 'rookie' ? html` · needs ${rankBadge(rankByKey(e.min_rank))}+` : ''}</dd></div>
-        </dl>
-        ${e.description ? html`<p class="desc">${e.description}</p>` : ''}
-        ${e.skills || e.languages ? html`<div class="reqs">
-          ${e.skills ? html`<div><span class="label">Skills</span>${tagChips(e.skills)}</div>` : ''}
-          ${e.languages ? html`<div><span class="label">Languages</span>${tagChips(e.languages)}</div>` : ''}</div>` : ''}
-      </section>
-      <section class="card card-flush"><div id="ev-map" class="map"></div></section>
-    </div>
-    <details class="card terms-card"><summary><b>Payment &amp; rules</b> <span class="muted small">— part-timers agreed to these when applying</span></summary>
-      ${termsBlock(e)}<h3 class="terms-title">Pay calculator</h3>${payEstimate(e)}</details>
+      <div class="audit-table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>Crew Member</th>
+              <th>Check-In (GPS &amp; Proof)</th>
+              <th>Check-Out (GPS &amp; Proof)</th>
+              <th>Photo Tasks</th>
+              <th>Checklist Items</th>
+              <th>Quantities Logged</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${crew.length === 0 ? html`<tr><td colspan="6" class="muted pad">No approved crew members yet.</td></tr>`
+              : crew.map((a) => {
+                const hasIn = !!a.checkin_at;
+                const inLate = hasIn ? lateMinutes(a, e) : 0;
+                const inOutside = hasIn && a.checkin_distance > e.radius_m;
+                const inClass = !hasIn ? 'audit-cell-red' : (inLate > 0 || inOutside ? 'audit-cell-amber' : 'audit-cell-green');
 
-    <h2 class="section-title">Applicants <span class="count">${pending.length}</span></h2>
-    ${pending.length ? html`<div class="card list">${pending.map((a) => html`
-      <div class="list-row">
-        ${who(a)}
-        <div class="app-mid">
-          ${a.note ? html`<p class="note">“${a.note}”</p>` : ''}
-          ${a.chosen_roles ? html`<div class="match"><small class="muted">Wants to do</small>${roleChips(a.chosen_roles)}</div>`
-            : e.skills ? html`<div class="match"><small class="muted">Skills</small>${tagChips(e.skills, `${a.skills || ''} ${a.experience || ''}`)}</div>` : ''}
-          ${e.languages ? html`<div class="match"><small class="muted">Speaks</small>${a.chosen_languages != null || a.chosen_roles ? speaks(e.languages, a.chosen_languages) : tagChips(e.languages, a.languages)}</div>` : ''}
-          ${!e.languages && !e.skills && !a.note ? html`<small class="muted">${[a.languages, a.skills].filter(Boolean).join(' · ') || ''}</small>` : ''}
-        </div>
-        <div class="row">
-          <button class="btn btn-ghost btn-sm" data-status="${a.id}" data-to="rejected">Decline</button>
-          <button class="btn btn-primary btn-sm" data-status="${a.id}" data-to="approved" ${crew.length >= e.slots ? 'disabled title="All slots filled"' : ''}>Approve</button>
-        </div>
-      </div>`)}</div>` : html`<p class="muted">No applications waiting.</p>`}
+                const hasOut = !!a.checkout_at;
+                const outEarly = hasOut && a.early_checkout_reason;
+                const outOutside = hasOut && a.checkout_outside;
+                const outClass = !hasOut ? 'audit-cell-red' : (outEarly || outOutside ? 'audit-cell-amber' : 'audit-cell-green');
 
-    <h2 class="section-title">Crew &amp; attendance <span class="count">${crew.length}/${e.slots}</span></h2>
-    ${crew.length ? html`<div class="card list crew-list">${crew.map(crewRow)}</div>`
-      : html`<p class="muted">Approve applicants to build your crew. Their check-ins will show here with photo and GPS proof.</p>`}
+                // Task count
+                const subs = submissions.filter((s) => s.application_id === a.id);
+                const taskTotal = tasks.length;
+                const taskClass = taskTotal === 0 ? 'audit-cell-green' : subs.length >= taskTotal ? 'audit-cell-green' : subs.length > 0 ? 'audit-cell-amber' : 'audit-cell-red';
 
-    ${payRows.length ? html`<h2 class="section-title">Payments <span class="count">${payRows.filter((a) => a.paid_at).length}/${payRows.length} paid</span></h2>
-      <p class="muted small">Pay by ${fmtDate(payDueDate(e).toISOString())} (${e.payment_days ?? 14} days after the event). Still to pay: <b>${money(toPay)}</b></p>
-      <div class="card list">${payRows.map(payRow)}</div>` : ''}
+                // Checklist count
+                let completedList = [];
+                try { completedList = typeof a.checklist_items === 'string' ? JSON.parse(a.checklist_items || '[]') : (a.checklist_items || []); } catch { completedList = []; }
+                const chkClass = completedList.length >= totalChk ? 'audit-cell-green' : completedList.length > 0 ? 'audit-cell-amber' : 'audit-cell-red';
 
-    <h2 class="section-title">Photo tasks <span class="count">${tasks.length}</span>
-      <button class="btn btn-ghost btn-sm push" id="add-task">${raw(icons.plus)} Add task</button></h2>
-    ${tasks.length ? html`<div class="card list">${tasks.map(taskRow)}</div>`
-      : html`<div class="card task-empty">
-          <p class="muted">Ask the crew for photo updates during the shift, e.g. a selfie at their post 30 minutes in, or a photo with the store. They see these tasks after they check in.</p>
-          <div class="tag-pick">${TASK_PRESETS.map((p, i) => html`<button type="button" class="btn btn-ghost btn-sm" data-preset-task="${i}">+ ${p.title}</button>`)}</div>
-        </div>`}
+                // Quantities
+                const workerQtys = (quantities?.byWorker && quantities.byWorker[a.name]) || {};
+                const qtyEntries = Object.entries(workerQtys);
 
-    ${others.length ? html`<details class="others"><summary>Declined &amp; cancelled (${others.length})</summary>
-      <div class="card list">${others.map((a) => html`<div class="list-row">${who(a)}${statusChip(a.status)}
-        ${a.status === 'rejected' ? html`<button class="btn btn-ghost btn-sm" data-status="${a.id}" data-to="pending">Reconsider</button>` : html`<span></span>`}</div>`)}</div>
-    </details>` : ''}`);
-
-  siteMap($('#ev-map'), e, checkPoints);
-
-  $('#toggle-open').onclick = (ev) => busy(ev.currentTarget, async () => {
-    await api(`/api/admin/events/${id}`, { method: 'PUT', body: { ...e, status: e.status === 'open' ? 'closed' : 'open' } });
-    reload();
-  });
-  $('#del').onclick = async () => {
-    if (!(await confirmDialog(`Delete “${e.title}”? All applications, check-ins and ratings for it will be removed.`, 'Delete event', true))) return;
-    await api(`/api/admin/events/${id}`, { method: 'DELETE' });
-    toast('Event deleted');
-    location.hash = '#/events';
+                return html`
+                  <tr>
+                    <td>
+                      <button class="link-btn" data-profile="${a.worker_id}" style="font-weight:700;text-align:left;">
+                        ${a.name}
+                      </button>
+                      <small class="muted" style="display:block;">${a.chosen_roles || 'Crew'}</small>
+                    </td>
+                    <td>
+                      <span class="${inClass}">
+                        ${hasIn ? `✓ In ${fmtTime(a.checkin_at)}` : '✗ Not Checked In'}
+                      </span>
+                      ${hasIn ? html`<small class="muted" style="display:block;">${fmtDistance(a.checkin_distance)}${inLate > 0 ? ` · Late ${inLate}m` : ''}</small>` : ''}
+                    </td>
+                    <td>
+                      <span class="${outClass}">
+                        ${hasOut ? `✓ Out ${fmtTime(a.checkout_at)}` : '✗ Not Checked Out'}
+                      </span>
+                      ${hasOut ? html`<small class="muted" style="display:block;">${fmtDistance(a.checkout_distance)}${outEarly ? ' · Early' : ''}</small>` : ''}
+                    </td>
+                    <td>
+                      <span class="${taskClass}">${subs.length}/${taskTotal} tasks</span>
+                    </td>
+                    <td>
+                      <span class="${chkClass}">${completedList.length}/${totalChk} items</span>
+                    </td>
+                    <td>
+                      ${qtyEntries.length ? qtyEntries.map(([k, v]) => html`<span class="tag tag-hit" style="margin:2px;">${k}: <b>${v}</b></span>`) : html`<span class="muted">—</span>`}
+                    </td>
+                  </tr>`;
+              })}
+          </tbody>
+        </table>
+      </div>`;
   };
-  for (const b of $$('[data-status]')) {
-    b.onclick = () => busy(b, async () => {
-      await api(`/api/admin/applications/${b.dataset.status}/status`, { method: 'POST', body: { status: b.dataset.to } });
-      reload();
-    });
-  }
-  for (const b of $$('[data-profile]')) b.onclick = () => profileModal(Number(b.dataset.profile));
-  for (const b of $$('[data-proof]')) {
-    b.onclick = () => proofModal(applications.find((a) => a.id === Number(b.dataset.proof)), b.dataset.kind, e);
-  }
-  for (const b of $$('[data-rate]')) {
-    b.onclick = () => rateModal(applications.find((a) => a.id === Number(b.dataset.rate)), reload);
-  }
-  for (const b of $$('[data-deduct]')) {
-    b.onclick = () => deductModal(applications.find((a) => a.id === Number(b.dataset.deduct)), e, reload);
-  }
 
-  bindPayEstimate(view, e);
-  for (const b of $$('[data-copy]')) {
-    b.onclick = async () => {
-      try { await navigator.clipboard.writeText(b.dataset.copy); toast('Account number copied'); }
-      catch { toast('Could not copy — select the number instead', 'error'); }
-    };
-  }
-  for (const b of $$('[data-paid]')) {
-    b.onclick = () => busy(b, async () => {
-      await api(`/api/admin/applications/${b.dataset.paid}/paid`, { method: 'POST', body: { paid: b.dataset.to === '1' } });
-      toast(b.dataset.to === '1' ? 'Marked as paid' : 'Payment mark removed');
+  // Single-Line Settlement Table
+  const renderSettlementTable = () => html`
+    <div class="settlement-table-wrap">
+      <table class="settlement-table">
+        <thead>
+          <tr>
+            <th>Crew Member</th>
+            <th>Shift Times</th>
+            <th>Expected Base</th>
+            <th>Adjustments</th>
+            <th>10-Pt Rating</th>
+            <th>Disbursement Target</th>
+            <th>Final Payout</th>
+            <th>Payment Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${payRows.map((a) => {
+            const gross = a.earnings ? a.earnings.gross : expectedPay(e);
+            const deduct = a.deduction || 0;
+            const bonus = a.bonus_amount || 0;
+            const finalPay = a.final_payout_amount != null ? a.final_payout_amount : Math.max(0, gross - deduct + bonus);
+            const score10 = a.score_10 != null ? Number(a.score_10) : (a.stars ? a.stars * 2 : null);
+
+            return html`
+              <tr class="${a.paid_at ? 'is-paid' : ''}">
+                <td>
+                  <button class="link-btn" data-profile="${a.worker_id}" style="font-weight:700;text-align:left;">
+                    ${a.name}
+                  </button>
+                  <small class="muted" style="display:block;">${a.chosen_roles || 'Crew'}</small>
+                </td>
+                <td>
+                  <small>${a.checkin_at ? fmtTime(a.checkin_at) : '—'} → ${a.checkout_at ? fmtTime(a.checkout_at) : '—'}</small>
+                  ${a.earnings ? html`<small class="muted" style="display:block;">${fmtHours(a.earnings.hours)}</small>` : ''}
+                </td>
+                <td>
+                  <b>${money(gross)}</b>
+                </td>
+                <td>
+                  ${deduct > 0 ? html`<span class="pay-adj-deduct" data-adjust="${a.id}" title="Click to edit adjustments">-RM${deduct.toFixed(2)}</span> ` : ''}
+                  ${bonus > 0 ? html`<span class="pay-adj-bonus" data-adjust="${a.id}" title="Click to edit adjustments">+RM${bonus.toFixed(2)}</span> ` : ''}
+                  ${deduct === 0 && bonus === 0 ? html`<button type="button" class="pay-adj-neutral" data-adjust="${a.id}">+ Adjust</button>` : ''}
+                  ${a.adjustment_note ? html`<small class="muted" style="display:block;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${a.adjustment_note}</small>` : ''}
+                </td>
+                <td>
+                  ${score10 != null
+                    ? html`<button class="rating-10-badge" data-rate="${a.id}" title="Edit rating">★ ${score10.toFixed(1)}/10</button>`
+                    : html`<button class="btn btn-ghost btn-sm" data-rate="${a.id}">Rate</button>`}
+                </td>
+                <td>
+                  <small style="display:block;"><b>${a.bank_name || 'Bank'}</b> · <code>${a.bank_account_no || '—'}</code></small>
+                  <small class="muted">${a.bank_account_name || a.name}</small>
+                </td>
+                <td>
+                  <b style="color:var(--brand);font-size:1.05rem;">${money(finalPay)}</b>
+                </td>
+                <td>
+                  ${a.paid_at
+                    ? html`<span class="chip chip-approved">Paid ${fmtDate(a.paid_at)}</span><button class="link-btn small" data-undo-paid="${a.id}">Undo</button>`
+                    : html`<button class="btn btn-primary btn-sm" data-mark-paid="${a.id}">Mark Paid</button>`}
+                </td>
+              </tr>`;
+          })}
+        </tbody>
+      </table>
+    </div>`;
+
+  const byBatch = (list) => currentBatchFilter === 'all'
+    ? list
+    : list.filter((a) => String(a.batch_number || 1) === currentBatchFilter);
+
+  const renderCrewListByFilter = () => {
+    const fCrew = byBatch(crew);
+    const fPending = byBatch(pending);
+    const fWaitlisted = byBatch(waitlisted);
+    const fSubstitutes = byBatch(substitutes);
+    const fAll = byBatch(applications);
+
+    if (currentCrewFilter === 'approved') {
+      return fCrew.length ? html`<div class="card list crew-list">${fCrew.map(crewRow)}</div>` : html`<p class="muted pad">No approved crew members yet.</p>`;
+    }
+    if (currentCrewFilter === 'pending') {
+      return fPending.length ? html`<div class="card list">${fPending.map(applicantRow)}</div>` : html`<p class="muted pad">No pending applicants.</p>`;
+    }
+    if (currentCrewFilter === 'waitlisted') {
+      return fWaitlisted.length ? html`<div class="card list">${fWaitlisted.map(waitlistRow)}</div>` : html`<p class="muted pad">Waitlist queue is empty.</p>`;
+    }
+    if (currentCrewFilter === 'substitutes') {
+      return fSubstitutes.length ? html`<div class="card list">${fSubstitutes.map(substituteRow)}</div>` : html`<p class="muted pad">No substitute nominations.</p>`;
+    }
+    // 'all'
+    return html`
+      <div class="card list crew-list">
+        ${fAll.length === 0 ? html`<p class="muted pad">No applications yet.</p>`
+          : fAll.map((a) => {
+            if (a.status === 'approved') return crewRow(a);
+            if (a.status === 'pending') return applicantRow(a);
+            if (a.status === 'waitlisted') return waitlistRow(a);
+            if (a.replacement_status === 'pending' || a.replacement_worker_id) return substituteRow(a);
+            return html`
+              <div class="list-row">
+                ${who(a)}
+                ${statusChip(a.status)}
+                ${a.status === 'rejected' ? html`<button class="btn btn-ghost btn-sm" data-status="${a.id}" data-to="pending">Reconsider</button>` : html`<span></span>`}
+              </div>`;
+          })}
+      </div>`;
+  };
+
+  const drawPage = () => {
+    mount(view, html`
+      <a class="back" href="#/events">${raw(icons.back)} All events</a>
+      <div class="page-head">
+        <div>
+          <h1>${e.title}</h1>
+          <p class="muted">${e.is_urgent ? html`<span class="job-badge-urgent">Urgent</span> ` : ''}${isLive(e) ? html`<span class="chip chip-live">Live now</span> ` : ''}${statusChip(e.status)} · <span class="meta-datetime">${fmtRange(e.start_at, e.end_at)}</span></p>
+        </div>
+        <div class="row" style="flex-wrap: wrap; gap: 8px;">
+          ${e.whatsapp_group_link ? html`
+            <a class="whatsapp-group-btn" href="${e.whatsapp_group_link}" target="_blank" rel="noopener">
+              ${raw(icons.chat)} WhatsApp Group
+            </a>` : ''}
+          <a class="btn btn-primary" href="#/events/${id}/chat">${raw(icons.chat)} Group chat${messageCount ? html` <span class="count">${messageCount}</span>` : ''}</a>
+          <button class="btn ${e.is_urgent ? 'btn-urgent-active' : 'btn-urgent'}" id="toggle-urgent" type="button">
+            ${e.is_urgent ? 'Urgent: On' : 'Urgent'}
+          </button>
+          <a class="btn btn-ghost" href="#/events/${id}/edit">Edit</a>
+          <button class="btn btn-ghost" id="toggle-open">${e.status === 'open' ? 'Close applications' : 'Reopen'}</button>
+          <button class="btn btn-ghost btn-danger-text" id="del">Delete</button>
+        </div>
+      </div>
+
+      <div class="detail-grid">
+        <section class="card">
+          <dl class="facts">
+            <div><dt>${raw(icons.pin)} Where</dt><dd>${e.location_name}<small>Check-in radius ${e.radius_m} m</small></dd></div>
+            <div><dt>${raw(icons.cash)} Pay</dt><dd>${payLabel(e)}</dd></div>
+            <div><dt>${raw(icons.shirt)} Dress code</dt><dd>${e.dress_code || e.outfit_head_to_toe || '—'}</dd></div>
+            <div><dt>${raw(icons.users)} Crew</dt><dd>${crew.length} of ${e.slots} filled${e.min_rank !== 'rookie' ? html` · needs ${rankBadge(rankByKey(e.min_rank))}+` : ''}</dd></div>
+          </dl>
+          ${e.description ? html`<p class="desc">${e.description}</p>` : ''}
+          ${e.skills || e.languages ? html`<div class="reqs">
+            ${e.skills ? html`<div><span class="label">Skills</span>${tagChips(e.skills)}</div>` : ''}
+            ${e.languages ? html`<div><span class="label">Languages</span>${tagChips(e.languages)}</div>` : ''}</div>` : ''}
+        </section>
+        <section class="card card-flush"><div id="ev-map" class="map"></div></section>
+      </div>
+
+      <!-- Telegram Bot Broadcast Widget -->
+      <div class="telegram-broadcast-card">
+        <div class="row-between" style="align-items:center;">
+          <h3 style="margin:0;">📢 Telegram Bot Broadcast</h3>
+          <span class="chip ${e.telegram_chat_id ? 'chip-approved' : 'chip-pending'}">
+            ${e.telegram_chat_id ? `Linked (Chat ID: ${e.telegram_chat_id})` : 'No Chat ID Linked'}
+          </span>
+        </div>
+        <p class="muted small" style="margin:0;">
+          Broadcast live announcements, briefing reminders, or instructions directly to the crew Telegram group.
+        </p>
+        <div class="telegram-templates">
+          <button type="button" class="btn btn-ghost btn-sm tg-preset" data-msg="⏰ Shift Reminder: Mandatory call time is in 1 hour. Please arrive in designated attire.">Reminder (1h)</button>
+          <button type="button" class="btn btn-ghost btn-sm tg-preset" data-msg="📢 Team Briefing: Briefing is commencing now at the main booth. Please report immediately.">Briefing Starting</button>
+          <button type="button" class="btn btn-ghost btn-sm tg-preset" data-msg="🏁 Shift Wrap-Up: Shift completed. Please submit final quantity counts and complete checkout.">Wrap-up &amp; Checkout</button>
+        </div>
+        <div class="field-row" style="margin:0;gap:8px;">
+          <input id="tg-msg" placeholder="Type announcement message to broadcast..." style="flex:1;">
+          <button type="button" class="btn btn-primary" id="tg-send" ${e.telegram_chat_id ? '' : 'disabled'}>Broadcast</button>
+        </div>
+      </div>
+
+      <!-- Color-Coded Attendance & Task Audit Table -->
+      <h2 class="section-title">Attendance &amp; Tasks <span class="count">${crew.length} crew</span></h2>
+      ${renderAuditTable()}
+
+      <!-- Unified Organiser Crew Card & Instant Vetting -->
+      <h2 class="section-title">Crew &amp; Applicants <span class="count">${applications.length} total</span></h2>
+      <div class="crew-filter-bar">
+        <button type="button" class="crew-filter-btn ${currentCrewFilter === 'all' ? 'active' : ''}" data-crew-tab="all">
+          All <span class="crew-filter-badge">${applications.length}</span>
+        </button>
+        <button type="button" class="crew-filter-btn ${currentCrewFilter === 'approved' ? 'active' : ''}" data-crew-tab="approved">
+          Approved Crew <span class="crew-filter-badge">${crew.length}/${e.slots}</span>
+        </button>
+        <button type="button" class="crew-filter-btn ${currentCrewFilter === 'pending' ? 'active' : ''}" data-crew-tab="pending">
+          Applicants <span class="crew-filter-badge">${pending.length}</span>
+        </button>
+        <button type="button" class="crew-filter-btn ${currentCrewFilter === 'waitlisted' ? 'active' : ''}" data-crew-tab="waitlisted">
+          Waitlist <span class="crew-filter-badge">${waitlisted.length}</span>
+        </button>
+        <button type="button" class="crew-filter-btn ${currentCrewFilter === 'substitutes' ? 'active' : ''}" data-crew-tab="substitutes">
+          Substitutes <span class="crew-filter-badge">${substitutes.length}</span>
+        </button>
+      </div>
+      ${(e.batches || 1) > 1 ? html`
+        <div class="crew-filter-bar" style="margin-top:8px;">
+          <button type="button" class="crew-filter-btn ${currentBatchFilter === 'all' ? 'active' : ''}" data-batch-tab="all">
+            All Batches
+          </button>
+          ${Array.from({ length: e.batches || 1 }, (_, i) => i + 1).map((bNum) => {
+            const bInfo = batchList.find((x) => Number(x.batch) === bNum);
+            const bCrewCount = crew.filter((a) => Number(a.batch_number || 1) === bNum).length;
+            return html`
+              <button type="button" class="crew-filter-btn ${currentBatchFilter === String(bNum) ? 'active' : ''}" data-batch-tab="${bNum}">
+                ${bInfo?.label || `Batch ${bNum}`} <span class="crew-filter-badge">${bCrewCount}${bInfo?.slots ? `/${bInfo.slots}` : ''}</span>
+              </button>`;
+          })}
+        </div>` : ''}
+
+      <div id="crew-list-container">
+        ${renderCrewListByFilter()}
+      </div>
+
+      <!-- Single-Line Settlement Table -->
+      ${payRows.length ? html`
+        <h2 class="section-title">Settlement &amp; Final Payouts <span class="count">${payRows.filter((a) => a.paid_at).length}/${payRows.length} paid</span></h2>
+        <p class="muted small">Disbursement due by ${fmtDate(payDueDate(e).toISOString())} (${e.payment_days ?? 14} days net). Still to disburse: <b>${money(toPay)}</b></p>
+        ${renderSettlementTable()}
+      ` : ''}
+
+      <!-- Live Quantities Summary -->
+      ${quantities && quantities.logs && quantities.logs.length ? html`
+        <h2 class="section-title">Live Quantities Reported</h2>
+        <div class="card" style="padding: 16px;">
+          <div class="quantity-tally-list" style="margin-bottom: 12px;">
+            ${Object.entries(quantities.totals).map(([item, total]) => html`
+              <div class="quantity-tally-chip">
+                <span>${item}:</span>
+                <b>${total}</b>
+              </div>`)}
+          </div>
+          <div class="card-flush list">
+            ${quantities.logs.slice(0, 10).map((l) => html`
+              <div class="list-row small">
+                <span class="person-text"><b>${l.worker_name}</b> · ${l.item_name}${l.note ? ` (${l.note})` : ''}</span>
+                <span class="dir-stat"><b>+${l.count}</b><small>${fmtTime(l.created_at)}</small></span>
+              </div>`)}
+          </div>
+        </div>` : ''}
+
+      <!-- Photo Tasks Management -->
+      <h2 class="section-title">Photo Tasks <span class="count">${tasks.length}</span>
+        <button class="btn btn-ghost btn-sm push" id="add-task">${raw(icons.plus)} Add task</button></h2>
+      ${tasks.length ? html`<div class="card list">${tasks.map(taskRow)}</div>`
+        : html`<div class="card task-empty">
+            <p class="muted">Ask the crew for photo updates during the shift, e.g. a selfie at their post 30 minutes in, or a photo with the store. They see these tasks after they check in.</p>
+            <div class="tag-pick">${TASK_PRESETS.map((p, i) => html`<button type="button" class="btn btn-ghost btn-sm" data-preset-task="${i}">+ ${p.title}</button>`)}</div>
+          </div>`}
+
+      <details class="card terms-card" style="margin-top:20px;"><summary><b>Payment &amp; rules</b> <span class="muted small">— part-timers agreed to these when applying</span></summary>
+        ${termsBlock(e)}<h3 class="terms-title">Pay calculator</h3>${payEstimate(e)}</details>
+    `);
+
+    siteMap($('#ev-map'), e, checkPoints);
+
+    // Bind crew tab filter buttons
+    for (const b of $$('[data-crew-tab]', view)) {
+      b.onclick = () => {
+        currentCrewFilter = b.dataset.crewTab;
+        drawPage();
+      };
+    }
+    for (const b of $$('[data-batch-tab]', view)) {
+      b.onclick = () => {
+        currentBatchFilter = b.dataset.batchTab;
+        drawPage();
+      };
+    }
+
+    // Bind Telegram actions
+    const tgSendBtn = $('#tg-send', view);
+    if (tgSendBtn) {
+      tgSendBtn.onclick = () => busy(tgSendBtn, async () => {
+        const textMsg = $('#tg-msg', view).value.trim();
+        if (!textMsg) return toast('Please type an announcement message.', 'error');
+        const res = await api(`/api/admin/events/${id}/telegram/broadcast`, {
+          method: 'POST',
+          body: { message: textMsg },
+        });
+        toast(res.message || 'Announcement broadcasted to Telegram!');
+        $('#tg-msg', view).value = '';
+      });
+    }
+    for (const b of $$('.tg-preset', view)) {
+      b.onclick = () => {
+        const input = $('#tg-msg', view);
+        if (input) input.value = b.dataset.msg;
+      };
+    }
+
+    // Photo download modal
+    const photosBtn = $('#btn-export-photos', view);
+    if (photosBtn) {
+      photosBtn.onclick = () => busy(photosBtn, async () => {
+        const { photos } = await api(`/api/admin/events/${id}/export/photos`);
+        if (!photos || !photos.length) return toast('No photos submitted yet for this event.');
+        const m = modal(html`
+          <h2>📷 Submitted Photos (${photos.length})</h2>
+          <p class="muted">Check-in, check-out, and task verification photos submitted by crew.</p>
+          <div class="row" style="margin-bottom:12px;gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="dl-all-photos">Download All (Open Tabs)</button>
+          </div>
+          <div class="past-photos-grid" style="max-height:55vh;overflow-y:auto;">
+            ${photos.map((ph, idx) => html`
+              <button type="button" class="past-photo-item kyc-img-btn" data-ph-idx="${idx}" title="${ph.worker_name} - ${ph.type}">
+                <img src="${ph.url}" alt="${ph.type}">
+                <small style="display:block;font-size:0.7rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${ph.worker_name} · ${ph.type}</small>
+                <span class="kyc-img-hint">🔍 View</span>
+              </button>
+            `)}
+          </div>
+        `, { wide: true });
+
+        for (const b of $$('[data-ph-idx]', m.el)) {
+          b.onclick = () => {
+            const ph = photos[Number(b.dataset.phIdx)];
+            if (!ph) return;
+            imageLightbox(ph.url, `${ph.worker_name} - ${ph.type}`, {
+              subtitle: ph.time ? fmtDateTime(ph.time) : '',
+              filename: ph.filename || `${ph.worker_name}_${ph.type}.png`
+            });
+          };
+        }
+        $('#dl-all-photos', m.el).onclick = () => {
+          photos.slice(0, 15).forEach((p, idx) => {
+            setTimeout(() => {
+              const a = document.createElement('a');
+              a.href = p.url;
+              a.download = p.filename;
+              a.target = '_blank';
+              a.click();
+            }, idx * 250);
+          });
+          if (photos.length > 15) toast('Downloading first 15 photos in sequence. Click individual photos to download more.');
+        };
+      });
+    }
+
+    // Bind event actions
+    $('#toggle-urgent').onclick = (ev) => busy(ev.currentTarget, async () => {
+      const res = await api(`/api/admin/events/${id}/urgent`, { method: 'POST', body: { urgent: !e.is_urgent } });
+      toast(res.message || 'Updated');
       reload();
     });
-  }
-  $('#add-task').onclick = () => taskModal(e, null, reload);
-  for (const b of $$('[data-preset-task]')) b.onclick = () => taskModal(e, TASK_PRESETS[Number(b.dataset.presetTask)], reload);
-  for (const b of $$('[data-edit-task]')) b.onclick = () => taskModal(e, tasks.find((t) => t.id === Number(b.dataset.editTask)), reload);
-  for (const b of $$('[data-del-task]')) {
-    b.onclick = async () => {
-      const t = tasks.find((x) => x.id === Number(b.dataset.delTask));
-      if (!(await confirmDialog(`Delete the task “${t.title}”? Photos the crew sent for it are removed too.`, 'Delete task', true))) return;
-      await busy(b, () => api(`/api/admin/tasks/${t.id}`, { method: 'DELETE' }));
+    $('#toggle-open').onclick = (ev) => busy(ev.currentTarget, async () => {
+      await api(`/api/admin/events/${id}`, { method: 'PUT', body: { ...e, status: e.status === 'open' ? 'closed' : 'open' } });
       reload();
+    });
+    $('#del').onclick = async () => {
+      if (!(await confirmDialog(`Delete “${e.title}”? All applications, check-ins and ratings for it will be removed.`, 'Delete event', true))) return;
+      await api(`/api/admin/events/${id}`, { method: 'DELETE' });
+      toast('Event deleted');
+      location.hash = '#/events';
     };
-  }
-  for (const b of $$('[data-shot]')) {
-    b.onclick = () => {
-      const s = submissions.find((x) => x.id === Number(b.dataset.shot));
-      shotModal(s, tasks.find((t) => t.id === s.task_id), crew.find((a) => a.id === s.application_id), e);
-    };
-  }
+
+    for (const b of $$('[data-status]', view)) {
+      b.onclick = () => busy(b, async () => {
+        await api(`/api/admin/applications/${b.dataset.status}/status`, { method: 'POST', body: { status: b.dataset.to } });
+        reload();
+      });
+    }
+    for (const b of $$('[data-kick-briefing]', view)) {
+      b.onclick = async () => {
+        if (!(await confirmDialog('Kick this crew member from the shift for failing to attend the mandatory briefing?', 'Yes, kick crew', true))) return;
+        await busy(b, () => api(`/api/admin/applications/${b.dataset.kickBriefing}/kick-briefing`, { method: 'POST' }));
+        toast('Crew member removed for missing briefing.');
+        reload();
+      };
+    }
+    for (const b of $$('[data-rep-approve]', view)) {
+      b.onclick = () => busy(b, async () => {
+        const res = await api(`/api/admin/applications/${b.dataset.repApprove}/replacement/approve`, { method: 'POST' });
+        toast(res.message || 'Substitute approved and slot transferred.');
+        reload();
+      });
+    }
+    for (const b of $$('[data-rep-reject]', view)) {
+      b.onclick = () => busy(b, async () => {
+        await api(`/api/admin/applications/${b.dataset.repReject}/replacement/reject`, { method: 'POST' });
+        toast('Substitute request declined.');
+        reload();
+      });
+    }
+
+    for (const b of $$('[data-profile]', view)) b.onclick = () => profileModal(Number(b.dataset.profile));
+    for (const b of $$('[data-proof]', view)) {
+      b.onclick = () => proofModal(applications.find((a) => a.id === Number(b.dataset.proof)), b.dataset.kind, e);
+    }
+    for (const b of $$('[data-rate]', view)) {
+      b.onclick = () => rateModal(applications.find((a) => a.id === Number(b.dataset.rate)), reload);
+    }
+    for (const b of $$('[data-adjust]', view)) {
+      b.onclick = () => payAdjustModal(applications.find((a) => a.id === Number(b.dataset.adjust)), e, reload);
+    }
+    for (const b of $$('[data-deduct]', view)) {
+      b.onclick = () => deductModal(applications.find((a) => a.id === Number(b.dataset.deduct)), e, reload);
+    }
+    for (const b of $$('[data-mark-paid]', view)) {
+      b.onclick = () => markPaidModal(applications.find((a) => a.id === Number(b.dataset.markPaid)), e, reload);
+    }
+    for (const b of $$('[data-undo-paid]', view)) {
+      b.onclick = () => busy(b, async () => {
+        await api(`/api/admin/applications/${b.dataset.undoPaid}/paid`, { method: 'POST', body: { paid: false } });
+        toast('Payment marked as unpaid.');
+        reload();
+      });
+    }
+
+    bindPayEstimate(view, e);
+    for (const b of $$('[data-copy]', view)) {
+      b.onclick = async () => {
+        try { await navigator.clipboard.writeText(b.dataset.copy); toast('Account number copied'); }
+        catch { toast('Could not copy — select the number instead', 'error'); }
+      };
+    }
+
+    $('#add-task').onclick = () => taskModal(e, null, reload);
+    for (const b of $$('[data-preset-task]', view)) b.onclick = () => taskModal(e, TASK_PRESETS[Number(b.dataset.presetTask)], reload);
+    for (const b of $$('[data-edit-task]', view)) b.onclick = () => taskModal(e, tasks.find((t) => t.id === Number(b.dataset.editTask)), reload);
+    for (const b of $$('[data-del-task]', view)) {
+      b.onclick = async () => {
+        const t = tasks.find((x) => x.id === Number(b.dataset.delTask));
+        if (!(await confirmDialog(`Delete the task “${t.title}”? Photos the crew sent for it are removed too.`, 'Delete task', true))) return;
+        await busy(b, () => api(`/api/admin/tasks/${t.id}`, { method: 'DELETE' }));
+        reload();
+      };
+    }
+    for (const b of $$('[data-shot]', view)) {
+      b.onclick = () => {
+        const s = submissions.find((x) => x.id === Number(b.dataset.shot));
+        shotModal(s, tasks.find((t) => t.id === s.task_id), crew.find((a) => a.id === s.application_id), e);
+      };
+    }
+  };
+
+  drawPage();
 }
 
 // ---------------------------------------------------------------- photo tasks
@@ -527,28 +1534,56 @@ const TASK_PRESETS = [
 
 function taskModal(e, t, onDone) {
   const editing = !!t?.id;
-  const timed = t ? t.due_min != null : true;
+  const whenMode = t?.repeat_min != null ? 'repeat' : (t ? (t.due_min != null ? 'timed' : 'any') : 'timed');
+  const isDriveInit = t?.task_type === 'drive';
   const m = modal(html`
-    <h2>${editing ? 'Edit photo task' : 'New photo task'}</h2>
-    <p class="muted">Crew see this on their shift after they check in, and send a photo for it.</p>
-    ${editing ? '' : html`<div class="tag-pick task-presets">${TASK_PRESETS.map((p, i) => html`<button type="button" class="btn btn-ghost btn-sm" data-p="${i}">${p.title}</button>`)}</div>`}
+    <h2>${editing ? 'Edit task' : 'New task'}</h2>
+    <p class="muted">Crew see this on their shift after they check in.</p>
+    ${editing ? '' : html`<div class="tag-pick task-presets" id="task-presets-box">${TASK_PRESETS.map((p, i) => html`<button type="button" class="btn btn-ghost btn-sm" data-p="${i}">${p.title}</button>`)}</div>`}
     <form id="task-form" class="form">
-      <label class="field"><span class="label">Task</span>
-        <input name="title" maxlength="120" required value="${t?.title || ''}" placeholder="e.g. Selfie at your post"></label>
+      <div class="field">
+        <span class="label">Submission method</span>
+        <div class="field-row" style="gap: 10px;">
+          <label class="radio"><input type="radio" name="task_type" value="photo" ${!isDriveInit ? 'checked' : ''}> Photo upload (in-app)</label>
+          <label class="radio"><input type="radio" name="task_type" value="drive" ${isDriveInit ? 'checked' : ''}> Upload to Drive (link)</label>
+        </div>
+      </div>
+      <label class="field" id="drive-url-field" ${isDriveInit ? '' : 'hidden'}>
+        <span class="label">Google Drive Link *</span>
+        <input type="url" name="drive_url" maxlength="500" value="${t?.drive_url || ''}" placeholder="https://drive.google.com/drive/folders/...">
+        <span class="hint">Part-timers will be redirected to this link when they tap the task.</span>
+      </label>
+      <label class="field"><span class="label">Task (what to do)</span>
+        <input name="title" maxlength="120" required value="${t?.title || ''}" placeholder="${isDriveInit ? 'e.g. Upload event photos to Drive' : 'e.g. Selfie at your post'}"></label>
       <label class="field"><span class="label">Instructions <small class="muted">(optional)</small></span>
-        <textarea name="instructions" rows="3" maxlength="1000" placeholder="What should the photo show?">${t?.instructions || ''}</textarea></label>
+        <textarea name="instructions" rows="3" maxlength="1000" placeholder="What should they upload or show?">${t?.instructions || ''}</textarea></label>
       <div class="field"><span class="label">When</span>
-        <label class="radio"><input type="radio" name="when" value="timed" ${timed ? 'checked' : ''}>
+        <label class="radio"><input type="radio" name="when" value="timed" ${whenMode === 'timed' ? 'checked' : ''}>
           <span class="inline-num">Within the first <input type="number" name="due_min" min="0" max="1440" step="5" value="${t?.due_min ?? 30}"> minutes of the start</span></label>
-        <label class="radio"><input type="radio" name="when" value="any" ${timed ? '' : 'checked'}> Any time during the shift</label>
+        <label class="radio"><input type="radio" name="when" value="repeat" ${whenMode === 'repeat' ? 'checked' : ''}>
+          <span class="inline-num">Recurring every <input type="number" name="repeat_min" min="5" max="720" step="5" value="${t?.repeat_min ?? 60}"> minutes during the shift</span></label>
+        <label class="radio"><input type="radio" name="when" value="any" ${whenMode === 'any' ? 'checked' : ''}> Any time during the shift</label>
         <span class="hint">Event starts ${fmtDateTime(e.start_at)}.</span>
       </div>
       <button class="btn btn-primary btn-block" type="submit">${editing ? 'Save task' : 'Add task'}</button>
     </form>`);
   const f = $('#task-form', m.el);
+  const syncType = () => {
+    const isDrive = f.elements.task_type.value === 'drive';
+    $('#drive-url-field', m.el).hidden = !isDrive;
+    f.elements.drive_url.required = isDrive;
+    const presetsBox = $('#task-presets-box', m.el);
+    if (presetsBox) presetsBox.hidden = isDrive;
+    f.elements.title.placeholder = isDrive ? 'e.g. Upload event photos to Drive' : 'e.g. Selfie at your post';
+  };
+  for (const r of $$('input[name="task_type"]', f)) r.onchange = syncType;
+  syncType();
+
   for (const b of $$('[data-p]', m.el)) {
     b.onclick = () => {
       const p = TASK_PRESETS[Number(b.dataset.p)];
+      f.elements.task_type.value = 'photo';
+      syncType();
       f.elements.title.value = p.title;
       f.elements.instructions.value = p.instructions;
       f.elements.when.value = p.due_min == null ? 'any' : 'timed';
@@ -556,12 +1591,18 @@ function taskModal(e, t, onDone) {
     };
   }
   f.elements.due_min.onfocus = () => { f.elements.when.value = 'timed'; };
+  f.elements.repeat_min.onfocus = () => { f.elements.when.value = 'repeat'; };
   f.onsubmit = (ev) => {
     ev.preventDefault();
+    const isDrive = f.elements.task_type.value === 'drive';
+    const whenVal = f.elements.when.value;
     const body = {
+      task_type: isDrive ? 'drive' : 'photo',
+      drive_url: isDrive ? f.elements.drive_url.value.trim() : null,
       title: f.elements.title.value,
       instructions: f.elements.instructions.value,
-      due_min: f.elements.when.value === 'any' ? null : f.elements.due_min.value,
+      due_min: whenVal === 'timed' ? f.elements.due_min.value : null,
+      repeat_min: whenVal === 'repeat' ? f.elements.repeat_min.value : null,
     };
     busy(ev.submitter, async () => {
       await api(editing ? `/api/admin/tasks/${t.id}` : `/api/admin/events/${e.id}/tasks`, { method: editing ? 'PUT' : 'POST', body });
@@ -574,14 +1615,33 @@ function taskModal(e, t, onDone) {
 
 function shotModal(s, t, a, e) {
   const late = taskLate(t, e, s);
-  modal(html`
-    <h2>${t.title}</h2>
+  const title = `${t.title} - ${a.name}`;
+  const m = modal(html`
+    <div class="row-between" style="align-items:center;margin-bottom:10px;">
+      <h2 style="margin:0;padding-right:0;">${t.title}</h2>
+      ${s.photo ? html`
+        <button type="button" class="btn btn-primary btn-sm" id="shot-view-full" style="margin-right:32px;">
+          ${raw(icons.download)} View &amp; Download
+        </button>` : ''}
+    </div>
     <p class="muted">${a.name} · sent ${fmtDateTime(s.created_at)}
       ${late ? html` <span class="chip chip-rejected">After the deadline</span>` : t.due_min != null ? html` <span class="chip chip-approved">On time</span>` : ''}</p>
-    <img class="proof-big" src="${s.photo}" alt="Photo from ${a.name}">
+    ${s.photo ? html`
+      <div style="cursor:pointer;position:relative;" id="shot-img-box" title="Click to view full image and download">
+        <img class="proof-big" src="${s.photo}" alt="Photo from ${a.name}">
+        <div style="position:absolute;bottom:8px;right:8px;background:rgba(0,0,0,0.7);color:#fff;padding:4px 8px;border-radius:6px;font-size:0.75rem;">🔍 Click to expand</div>
+      </div>` : ''}
     ${s.note ? html`<p class="note">“${s.note}”</p>` : ''}
     <p class="small muted">${s.distance != null ? `${fmtDistance(s.distance)} from ${e.location_name}` : 'No location was shared with this photo.'}
       · ${taskDueLabel(t, e)}</p>`, { wide: true });
+
+  const openFull = () => imageLightbox(s.photo, title, {
+    subtitle: `${a.name} · sent ${fmtDateTime(s.created_at)}`,
+    note: s.note ? `“${s.note}”` : null,
+    filename: `${a.name.replace(/\s+/g, '_')}_${t.title.replace(/\s+/g, '_')}.png`
+  });
+  $('#shot-view-full', m.el)?.addEventListener('click', openFull);
+  $('#shot-img-box', m.el)?.addEventListener('click', openFull);
 }
 
 function deductModal(a, e, onDone) {
@@ -667,9 +1727,21 @@ function deductModal(a, e, onDone) {
 
 function proofModal(a, kind, e) {
   const lat = a[`${kind}_lat`], lng = a[`${kind}_lng`];
+  const photoUrl = a[`${kind}_photo`];
+  const title = `${a.name} · ${kind === 'checkin' ? 'Check in' : 'Check out'}`;
   const m = modal(html`
-    <h2>${a.name} · ${kind === 'checkin' ? 'Check in' : 'Check out'}</h2>
-    <img class="proof-big" src="${a[`${kind}_photo`]}" alt="Proof photo">
+    <div class="row-between" style="align-items:center;margin-bottom:10px;">
+      <h2 style="margin:0;padding-right:0;">${title}</h2>
+      ${photoUrl ? html`
+        <button type="button" class="btn btn-primary btn-sm" id="proof-view-full" style="margin-right:32px;">
+          ${raw(icons.download)} View &amp; Download
+        </button>` : ''}
+    </div>
+    ${photoUrl ? html`
+      <div style="cursor:pointer;position:relative;" id="proof-img-box" title="Click to view full image and download">
+        <img class="proof-big" src="${photoUrl}" alt="Proof photo">
+        <div style="position:absolute;bottom:8px;right:8px;background:rgba(0,0,0,0.7);color:#fff;padding:4px 8px;border-radius:6px;font-size:0.75rem;">🔍 Click to expand</div>
+      </div>` : ''}
     <dl class="facts facts-compact">
       <div><dt>Time</dt><dd>${fmtDateTime(a[`${kind}_at`])}</dd></div>
       <div><dt>Distance from site</dt><dd>${fmtDistance(a[`${kind}_distance`])}
@@ -678,41 +1750,62 @@ function proofModal(a, kind, e) {
     </dl>
     <div id="proof-map" class="map"></div>`, { wide: true });
   siteMap($('#proof-map', m.el), e, [{ lat, lng, label: `${a.name}` }]);
+
+  const openFull = () => imageLightbox(photoUrl, title, {
+    subtitle: `${fmtDateTime(a[`${kind}_at`])} · ${fmtDistance(a[`${kind}_distance`])} from site`,
+    filename: `${a.name.replace(/\s+/g, '_')}_${kind}.png`
+  });
+  $('#proof-view-full', m.el)?.addEventListener('click', openFull);
+  $('#proof-img-box', m.el)?.addEventListener('click', openFull);
 }
 
-function rateModal(a, onDone) {
-  const cats = [
-    ['punctuality', 'Punctuality', 'On time, follows the schedule'],
-    ['attitude', 'Attitude', 'Friendly, cooperative, professional'],
-    ['performance', 'Performance', 'Quality of work, initiative'],
-  ];
-  const starInput = (key, current) => html`<span class="star-input" role="radiogroup">
-    ${[5, 4, 3, 2, 1].map((n) => html`<input type="radio" id="${key}-${n}" name="${key}" value="${n}" ${current === n ? 'checked' : ''}><label for="${key}-${n}" title="${n} star${n > 1 ? 's' : ''}">★</label>`)}</span>`;
+// ---------------------------------------------------------------- crew directory
 
+function rankChangeModal({ workerId, workerName, fromLabel, targetRank, onDone, onCancel }) {
+  const targetLabel = targetRank === 'auto' ? 'Automatic (by shifts & rating)' : (rankByKey(targetRank)?.name || targetRank);
+  let submitted = false;
   const m = modal(html`
-    <h2>Rate ${a.name}</h2>
-    <p class="muted">Ratings decide their rank. Be fair: 3 = did the job, 5 = outstanding.</p>
-    <form id="rate-form" class="form">
-      ${cats.map(([k, label, hint]) => html`<div class="rate-row"><div><b>${label}</b><small>${hint}</small></div>${starInput(k, a[k])}</div>`)}
-      <label class="field"><span class="label">Feedback (they will see this)</span>
-        <textarea name="comment" rows="3" placeholder="What went well? What to improve?">${a.rating_comment || ''}</textarea></label>
-      <button class="btn btn-primary btn-block" type="submit">Save rating</button>
-    </form>`);
-  $('#rate-form', m.el).onsubmit = (ev) => {
+    <h2>Change Rank — ${workerName}</h2>
+    <p class="muted">Updating rank from <b>${fromLabel}</b> to <b>${targetLabel}</b>.</p>
+    <form id="rank-reason-form" class="form">
+      <label class="field">
+        <span class="label">Reason for promotion / demotion *</span>
+        <textarea name="reason" rows="3" maxlength="500" required placeholder="e.g. Consistently punctual, took initiative, and handled crowd well"></textarea>
+      </label>
+      <div class="row" style="justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn btn-ghost" id="rank-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Confirm Rank Change</button>
+      </div>
+    </form>
+  `);
+  const prevClose = m.close;
+  m.close = () => {
+    if (!submitted && onCancel) onCancel();
+    prevClose();
+  };
+  $('#rank-cancel', m.el).onclick = () => m.close();
+  $('#rank-reason-form', m.el).onsubmit = (ev) => {
     ev.preventDefault();
+    const reason = ev.target.elements.reason.value.trim();
+    if (!reason) return toast('Please enter a reason for changing the rank.', 'error');
     busy(ev.submitter, async () => {
-      const res = await api(`/api/admin/applications/${a.id}/rate`, { method: 'POST', body: Object.fromEntries(new FormData(ev.target)) });
-      m.close();
-      toast(`Saved. ${a.name} is now ${res.stats.rank.name} (${res.stats.avgStars.toFixed(1)}★ avg)`);
+      const res = await api(`/api/admin/workers/${workerId}/rank`, {
+        method: 'POST',
+        body: { rank: targetRank, reason },
+      });
+      submitted = true;
+      toast(res.message || 'Rank updated');
+      prevClose();
       onDone();
     });
   };
 }
 
-// ---------------------------------------------------------------- crew directory
-
 async function crewList(view) {
-  const { workers } = await api('/api/admin/workers');
+  const [{ workers }, settings] = await Promise.all([
+    api('/api/admin/workers'),
+    api('/api/admin/settings'),
+  ]);
   const ranks = state.meta.ranks;
   const counts = Object.fromEntries(ranks.map((r) => [r.key, workers.filter((w) => w.stats.rank.key === r.key).length]));
 
@@ -724,11 +1817,83 @@ async function crewList(view) {
         <b class="ladder-count">${counts[r.key]}</b>
         <small>${r.minJobs ? `${r.minJobs}+ rated shifts, ${r.minAvg.toFixed(1)}★+ avg` : 'Starting rank'}</small>
       </div>`)}</div>
+
+    <section class="card settings-card" style="margin-bottom: 16px;">
+      <form id="rating-vis-form" class="settings-form">
+        <div class="settings-head">
+          <div>
+            <h3>Rating &amp; Feedback Visibility</h3>
+            <p class="muted small">Control whether part-timers can view their own scores and feedback.</p>
+          </div>
+        </div>
+
+        <div class="settings-list">
+          <label class="setting-row">
+            <div class="setting-copy">
+              <b>Show rating score to part-timers</b>
+              <small class="muted">When off, part-timers only see their rank and completed shift count.</small>
+            </div>
+            <span class="toggle-switch">
+              <input type="checkbox" name="show_worker_ratings" ${settings.show_worker_ratings ? 'checked' : ''}>
+              <span class="toggle-slider"></span>
+            </span>
+          </label>
+
+          <div id="rating-unlock-opts" class="settings-sublist" ${settings.show_worker_ratings ? '' : 'hidden'}>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <b>Unlock score after</b>
+                <small class="muted">Minimum completed shifts required before score is revealed.</small>
+              </div>
+              <select name="rating_unlock_threshold" class="setting-select">
+                ${[5, 10].map((n) => html`<option value="${n}" ${Number(settings.rating_unlock_threshold) === n ? 'selected' : ''}>${n} shifts</option>`)}
+                ${![5, 10].includes(Number(settings.rating_unlock_threshold)) ? html`<option value="${settings.rating_unlock_threshold}" selected>${settings.rating_unlock_threshold} shifts</option>` : ''}
+              </select>
+            </div>
+
+            <label class="setting-row">
+              <div class="setting-copy">
+                <b>Show written organiser comments</b>
+                <small class="muted">Keep off to treat written notes as internal-only for organisers.</small>
+              </div>
+              <span class="toggle-switch">
+                <input type="checkbox" name="show_worker_feedback" ${settings.show_worker_feedback ? 'checked' : ''}>
+                <span class="toggle-slider"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-foot">
+          <button type="submit" class="btn btn-primary btn-sm">Save settings</button>
+        </div>
+      </form>
+    </section>
+
     <div class="toolbar">
       <input id="q" type="search" placeholder="Search name, city or email">
       <select id="rank-f"><option value="">All ranks</option>${ranks.map((r) => html`<option value="${r.key}">${r.name}</option>`)}</select>
     </div>
     <div class="card list" id="crew"></div>`);
+
+  const visForm = $('#rating-vis-form', view);
+  visForm.elements.show_worker_ratings.onchange = () => {
+    $('#rating-unlock-opts', view).hidden = !visForm.elements.show_worker_ratings.checked;
+  };
+  visForm.onsubmit = (ev) => {
+    ev.preventDefault();
+    busy(ev.submitter, async () => {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: {
+          show_worker_ratings: visForm.elements.show_worker_ratings.checked,
+          show_worker_feedback: visForm.elements.show_worker_feedback.checked,
+          rating_unlock_threshold: Number(visForm.elements.rating_unlock_threshold.value) || 5,
+        },
+      });
+      toast('Rating visibility setting saved');
+    });
+  };
 
   const draw = () => {
     const q = $('#q').value.trim().toLowerCase();
@@ -736,33 +1901,244 @@ async function crewList(view) {
     const rows = workers.filter((w) => (!rf || w.stats.rank.key === rf)
       && (!q || [w.name, w.email, w.city].some((s) => s?.toLowerCase().includes(q))));
     mount($('#crew'), rows.length ? rows.map((w, i) => html`
-      <a class="list-row crew-dir" href="#/crew/${w.id}">
+      <div class="list-row crew-dir" style="flex-wrap:wrap;">
         <span class="pos">${i + 1}</span>
-        ${avatar(w.avatar, w.name, 44)}
-        <span class="person-text"><b>${w.name}</b><span class="muted">${w.city || 'Profile not completed'}</span></span>
-        ${rankBadge(w.stats.rank)}
-        <span class="dir-stat">${w.stats.ratedJobs ? html`${stars(w.stats.avgStars)}<small>${w.stats.avgStars.toFixed(1)} avg</small>` : html`<small class="muted">Unrated</small>`}</span>
+        <a href="#/crew/${w.id}" style="display:flex;align-items:center;gap:12px;flex:1;min-width:160px;color:inherit;">
+          ${avatar(w.avatar, w.name, 44)}
+          <span class="person-text"><b>${w.name}</b><span class="muted">${w.city || 'Profile not completed'}</span></span>
+        </a>
+        <div class="row" style="gap:8px;align-items:center;">
+          ${rankBadge(w.stats.rank)}
+          <select class="rank-override-select" data-set-rank="${w.id}" aria-label="Change rank for ${w.name}" title="Promote or demote rank">
+            ${[...ranks].reverse().map((r) => html`<option value="${r.key}" ${w.stats.rank.key === r.key ? 'selected' : ''}>${r.name}</option>`)}
+            ${w.stats.rank.isOverride ? html`<option value="auto">Reset to Auto</option>` : ''}
+          </select>
+        </div>
+        <span class="dir-stat">${w.stats.avgScore10 ? html`<span class="rating-10-badge">★ ${w.stats.avgScore10.toFixed(1)}/10</span>` : (w.stats.ratedJobs && w.stats.avgStars != null) ? html`${stars(w.stats.avgStars)}<small>${w.stats.avgStars.toFixed(1)} avg</small>` : html`<small class="muted">Unrated</small>`}</span>
         <span class="dir-stat"><b>${w.stats.completed}</b><small>shifts done</small></span>
-      </a>`) : html`<p class="muted pad">Nobody matches.</p>`);
+        <a href="#/crew/${w.id}" class="btn btn-ghost btn-sm">History</a>
+      </div>`) : html`<p class="muted pad">Nobody matches.</p>`);
+
+    for (const sel of $$('[data-set-rank]', $('#crew'))) {
+      const w = rows.find((x) => String(x.id) === sel.dataset.setRank);
+      const prevVal = w?.stats?.rank?.key || 'rookie';
+      sel.onchange = () => {
+        if (!w || sel.value === prevVal) return;
+        rankChangeModal({
+          workerId: w.id,
+          workerName: w.name,
+          fromLabel: w.stats.rank.name,
+          targetRank: sel.value,
+          onDone: () => crewList(view),
+          onCancel: () => { sel.value = prevVal; },
+        });
+      };
+    }
   };
   $('#q').oninput = draw;
   $('#rank-f').onchange = draw;
   draw();
 }
 
-function profileBody({ user, profile: p, stats, history }) {
+function profileBody({ user, profile: p, stats, summary = {}, history = [], rankHistory = [], activeTab = 'work' }) {
   const age = p?.birth_date ? Math.floor((Date.now() - new Date(p.birth_date)) / 31557600000) : null;
-  const rated = history.filter((h) => h.stars != null);
+  let pastPhotos = [];
+  try { pastPhotos = Array.isArray(p?.past_photos) ? p.past_photos : JSON.parse(p?.past_photos || '[]'); } catch { pastPhotos = []; }
+  let gearCerts = [];
+  try { gearCerts = Array.isArray(p?.gear_certs) ? p.gear_certs : JSON.parse(p?.gear_certs || '[]'); } catch { gearCerts = []; }
+  let certList = [];
+  try { certList = Array.isArray(p?.certificates) ? p.certificates : JSON.parse(p?.certificates || '[]'); } catch { certList = []; }
+
+  const cleanPhone = p?.phone ? (p.phone.replace(/[^0-9]/g, '').startsWith('0') ? '6' + p.phone.replace(/[^0-9]/g, '') : p.phone.replace(/[^0-9]/g, '')) : '';
+
+  const renderWorkHistoryTab = () => {
+    if (!history.length) return html`<p class="muted pad">No shift applications or work history yet.</p>`;
+    return html`<div class="work-hist-list">${history.map((h) => {
+      const score10 = h.score_10 != null ? Number(h.score_10) : (h.stars ? h.stars * 2 : null);
+      let strTags = [];
+      try { strTags = Array.isArray(h.strengths) ? h.strengths : JSON.parse(h.strengths || '[]'); } catch { strTags = []; }
+      return html`
+        <div class="work-hist-card">
+          <div class="work-hist-head">
+            <div>
+              <div class="row" style="gap:6px;align-items:center;margin-bottom:4px;">
+                <span class="job-badge-category">${h.category || 'Event'}</span>
+                ${(h.batches || 1) > 1 ? html`<span class="job-badge-batch">${h.batch_label || `Batch ${h.batch_number || 1}`}</span>` : ''}
+                ${h.chosen_roles ? html`<span class="tag">${h.chosen_roles}</span>` : ''}
+              </div>
+              <b style="font-size:1.02rem;">${h.title}</b>
+              <div class="small muted">${fmtRange(h.start_at, h.end_at)} · ${h.location_name}</div>
+            </div>
+            <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+              ${statusChip(h.status)}
+              ${h.on_time === true ? html`<span class="chip chip-approved">On Time</span>`
+                : h.on_time === false ? html`<span class="chip chip-rejected">Late ${h.late_min} min</span>`
+                : ''}
+            </div>
+          </div>
+
+          ${h.status === 'approved' ? html`
+            <div class="work-hist-metrics">
+              <div class="work-hist-metric">
+                <small class="muted">Check-In</small>
+                <b>${h.checkin_at ? fmtTime(h.checkin_at) : '—'}</b>
+                ${h.checkin_photo ? html`<button type="button" class="link-btn small" data-img-preview="${h.checkin_photo}" data-img-title="Check-In - ${h.title}">View photo</button>` : ''}
+              </div>
+              <div class="work-hist-metric">
+                <small class="muted">Check-Out</small>
+                <b>${h.checkout_at ? fmtTime(h.checkout_at) : '—'}</b>
+                ${h.checkout_photo ? html`<button type="button" class="link-btn small" data-img-preview="${h.checkout_photo}" data-img-title="Check-Out - ${h.title}">View photo</button>` : ''}
+              </div>
+              <div class="work-hist-metric">
+                <small class="muted">Briefing</small>
+                <b>${h.briefing_checked_in_at ? `Joined (${fmtTime(h.briefing_checked_in_at)})` : 'Not joined'}</b>
+              </div>
+              <div class="work-hist-metric">
+                <small class="muted">Tasks &amp; Checklist</small>
+                <b>${h.tasks_total ? `${h.tasks_done}/${h.tasks_total} tasks` : 'No tasks'}${h.checklist_total ? ` · ${h.checklist_done}/${h.checklist_total} chk` : ''}</b>
+              </div>
+            </div>
+
+            ${h.tasks && h.tasks.length ? html`
+              <div class="work-hist-tasks">
+                ${h.tasks.map((t) => html`
+                  <span class="chip ${t.done ? 'chip-approved' : 'chip-rejected'}">
+                    ${t.done ? '✓' : '✗'} ${t.title}${t.submitted_at ? ` (${fmtTime(t.submitted_at)})` : ''}
+                    ${t.photo ? html` <button type="button" class="link-btn small" style="margin-left:4px;" data-img-preview="${t.photo}" data-img-title="${t.title} - ${user.name}">Photo</button>` : ''}
+                  </span>`)}
+              </div>` : ''}
+
+            ${h.quantities && h.quantities.length ? html`
+              <div class="work-hist-tasks">
+                ${h.quantities.map((q) => html`<span class="quantity-tally-chip"><span>${q.item_name}:</span><b>${q.count}</b></span>`)}
+              </div>` : ''}
+
+            ${h.early_checkout_reason ? html`<div class="small warn" style="margin-top:6px;">Early checkout reason: “${h.early_checkout_reason}”</div>` : ''}
+
+            <div class="work-hist-foot">
+              <div>
+                ${score10 != null ? html`
+                  <span class="rating-10-badge">★ ${score10.toFixed(1)}/10</span>
+                  ${strTags.map((t) => html` <span class="tag tag-hit">★ ${t}</span>`)}
+                  ${h.internal_positive_notes ? html`<div class="small" style="margin-top:4px;color:var(--ok);">+ ${h.internal_positive_notes}</div>` : ''}
+                  ${h.internal_negative_notes ? html`<div class="small warn" style="margin-top:2px;">− ${h.internal_negative_notes}</div>` : ''}
+                  ${h.comment ? html`<div class="small muted" style="margin-top:2px;">“${h.comment}”</div>` : ''}
+                ` : html`<span class="small muted">Not rated yet</span>`}
+              </div>
+              <div style="text-align:right;">
+                <b>${money(h.final_pay)}</b>
+                <div class="small muted">
+                  ${h.paid_at ? html`<span class="chip chip-approved">Paid ${fmtDate(h.paid_at)}</span>` : 'Unpaid'}
+                  ${h.deduction > 0 ? html` · <span class="warn">−${money(h.deduction)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+          ` : h.withdrawal_requested ? html`<div class="small warn" style="margin-top:6px;">Late withdrawal reason: “${h.withdrawal_reason || '—'}”</div>` : ''}
+        </div>`;
+    })}</div>`;
+  };
+
+  const renderRankHistoryTab = () => {
+    if (!rankHistory.length) return html`<p class="muted pad">No manual rank promotions or demotions recorded yet.</p>`;
+    return html`
+      <div class="feedback">
+        ${rankHistory.map((rc) => html`
+          <div class="fb">
+            <div class="fb-head">
+              <b>${rankByKey(rc.from_rank)?.name || rc.from_rank} → ${rc.to_rank === 'auto' ? 'Automatic' : (rankByKey(rc.to_rank)?.name || rc.to_rank)}</b>
+              <span class="meta-date">${fmtDateTime(rc.created_at)}</span>
+            </div>
+            <div class="small muted" style="margin-bottom:4px;">
+              Updated by <b>${rc.changed_by_name}</b>${rc.event_title ? html` · Event: <b>${rc.event_title}</b>` : ''}
+            </div>
+            <p style="margin:0;">“${rc.reason}”</p>
+          </div>`)}
+      </div>`;
+  };
+
   return html`
     <div class="profile-head">
       ${avatar(p?.avatar, user.name, 96)}
       <div>
         <h1>${user.name}</h1>
-        <p>${rankBadge(stats.rank, true)}</p>
-        <p class="muted">${stats.ratedJobs ? html`${stars(stats.avgStars)} ${stats.avgStars.toFixed(2)} avg from ${stats.ratedJobs} rated shifts · ` : ''}${stats.completed} shifts completed</p>
+        <div class="row" style="gap:8px;align-items:center;margin:4px 0;">
+          ${rankBadge(stats.rank, true)}
+          <select class="rank-override-select" data-profile-rank="${user.id}" aria-label="Change rank">
+            ${[...state.meta.ranks].reverse().map((r) => html`<option value="${r.key}" ${stats.rank.key === r.key ? 'selected' : ''}>${r.name}</option>`)}
+            ${stats.rank.isOverride ? html`<option value="auto">Reset to Auto</option>` : ''}
+          </select>
+        </div>
+        <p class="muted">${stats.avgScore10 ? html`<span class="rating-10-badge">★ ${stats.avgScore10.toFixed(1)}/10</span> · ` : (stats.ratedJobs && stats.avgStars != null) ? html`${stars(stats.avgStars)} ${stats.avgStars.toFixed(2)} avg · ` : ''}${stats.completed} shifts completed</p>
       </div>
     </div>
-    ${!p ? html`<p class="muted">This part-timer has not filled in their profile yet.</p>` : html`
+
+    <!-- KPI Summary Grid -->
+    <div class="crew-kpi-grid">
+      <div class="crew-kpi-card">
+        <small class="muted">Avg Rating</small>
+        <b>${stats.avgScore10 ? `${stats.avgScore10.toFixed(1)} / 10` : 'Unrated'}</b>
+        <small class="muted">${stats.ratedJobs || 0} rated shift${stats.ratedJobs === 1 ? '' : 's'}</small>
+      </div>
+      <div class="crew-kpi-card">
+        <small class="muted">On-Time Rate</small>
+        <b>${summary.onTimeRate != null ? `${summary.onTimeRate}%` : '—'}</b>
+        <small class="muted">${summary.onTimeCount || 0} on time · ${summary.lateCount || 0} late</small>
+      </div>
+      <div class="crew-kpi-card">
+        <small class="muted">Tasks Done</small>
+        <b>${summary.totalTasksAssigned ? `${summary.totalTasksDone}/${summary.totalTasksAssigned}` : '0'}</b>
+        <small class="muted">${summary.totalShifts || 0} approved shifts</small>
+      </div>
+      <div class="crew-kpi-card">
+        <small class="muted">Total Earned</small>
+        <b>${money(summary.totalEarned || 0)}</b>
+        <small class="muted">across all shifts</small>
+      </div>
+    </div>
+
+    <!-- Direct One-Tap Contact & In-App CV Bar -->
+    <div class="vetting-contact-bar">
+      ${p?.phone ? html`
+        <a href="https://wa.me/${cleanPhone}" target="_blank" rel="noopener" class="vetting-btn-wa">
+          ${raw(icons.chat)} WhatsApp Crew
+        </a>
+        <a href="tel:${p.phone}" class="vetting-btn-call">
+          ${raw(icons.phone)} Call ${p.phone}
+        </a>` : ''}
+      ${p?.resume ? html`
+        <button type="button" class="vetting-btn-cv" data-view-cv="${p.resume}" data-cv-name="${p.resume_name || 'Resume'}">
+          ${raw(icons.file)} View CV (In-App)
+        </button>` : ''}
+    </div>
+
+    ${p?.is_frozen ? html`
+      <div class="frozen-banner" style="margin: 12px 0;">
+        <strong>Account in Frozen Mode</strong>
+        <p>This user was frozen due to a late cancellation (&lt;24h) or penalty (Penalty count: ${p.withdrawal_penalty_count || 1}).</p>
+        <button type="button" class="btn btn-ghost btn-sm" data-unfreeze="${user.id}">Unfreeze Account</button>
+      </div>` : ''}
+
+    ${p?.cooldown_until && new Date(p.cooldown_until) > new Date() ? html`
+      <div class="cooldown-banner" style="margin: 12px 0;">
+        <strong>Application Cooldown Active:</strong> Until ${fmtDateTime(p.cooldown_until)}
+      </div>` : ''}
+
+    <!-- Clean Section Tabs -->
+    <div class="crew-tabs-bar" role="tablist">
+      <button type="button" class="crew-filter-btn ${activeTab === 'work' ? 'active' : ''}" data-profile-tab="work">
+        Work History <span class="crew-filter-badge">${history.length}</span>
+      </button>
+      <button type="button" class="crew-filter-btn ${activeTab === 'rank' ? 'active' : ''}" data-profile-tab="rank">
+        Rank &amp; Reasons <span class="crew-filter-badge">${rankHistory.length}</span>
+      </button>
+      <button type="button" class="crew-filter-btn ${activeTab === 'kyc' ? 'active' : ''}" data-profile-tab="kyc">
+        KYC &amp; Profile
+      </button>
+    </div>
+
+    ${activeTab === 'work' ? renderWorkHistoryTab()
+      : activeTab === 'rank' ? renderRankHistoryTab()
+      : (!p ? html`<p class="muted">This part-timer has not filled in their profile yet.</p>` : html`
     <dl class="facts facts-2">
       <div><dt>Phone</dt><dd><a href="tel:${p.phone}">${p.phone}</a></dd></div>
       <div><dt>Email</dt><dd><a href="mailto:${user.email}">${user.email}</a></dd></div>
@@ -771,24 +2147,151 @@ function profileBody({ user, profile: p, stats, history }) {
       <div><dt>Languages</dt><dd>${p.languages || '—'}</dd></div>
       <div><dt>Skills</dt><dd>${p.skills || '—'}</dd></div>
     </dl>
+
+    <h3>KYC Verification Documents</h3>
+    <div class="kyc-grid" style="margin-bottom: 16px;">
+      <div class="kyc-upload-card">
+        <span class="label">IC (Front)</span>
+        ${p.ic_front ? html`
+          <button type="button" class="kyc-img-btn" data-img-preview="${p.ic_front}" data-img-title="IC Front - ${user.name}" data-img-sub="Identity Card (Front)">
+            <img src="${p.ic_front}" class="kyc-preview" alt="IC Front">
+            <span class="kyc-img-hint">🔍 View &amp; Download</span>
+          </button>` : html`<span class="muted small">Not provided</span>`}
+      </div>
+      <div class="kyc-upload-card">
+        <span class="label">IC (Back)</span>
+        ${p.ic_back ? html`
+          <button type="button" class="kyc-img-btn" data-img-preview="${p.ic_back}" data-img-title="IC Back - ${user.name}" data-img-sub="Identity Card (Back)">
+            <img src="${p.ic_back}" class="kyc-preview" alt="IC Back">
+            <span class="kyc-img-hint">🔍 View &amp; Download</span>
+          </button>` : html`<span class="muted small">Not provided</span>`}
+      </div>
+      <div class="kyc-upload-card">
+        <span class="label">Full-Body (Front)</span>
+        ${p.body_front ? html`
+          <button type="button" class="kyc-img-btn" data-img-preview="${p.body_front}" data-img-title="Full-Body Front - ${user.name}" data-img-sub="Attire &amp; Grooming Check">
+            <img src="${p.body_front}" class="kyc-preview" alt="Body Front">
+            <span class="kyc-img-hint">🔍 View &amp; Download</span>
+          </button>` : html`<span class="muted small">Not provided</span>`}
+      </div>
+      <div class="kyc-upload-card">
+        <span class="label">Full-Body (Back)</span>
+        ${p.body_back ? html`
+          <button type="button" class="kyc-img-btn" data-img-preview="${p.body_back}" data-img-title="Full-Body Back - ${user.name}" data-img-sub="Attire &amp; Grooming Check">
+            <img src="${p.body_back}" class="kyc-preview" alt="Body Back">
+            <span class="kyc-img-hint">🔍 View &amp; Download</span>
+          </button>` : html`<span class="muted small">Not provided</span>`}
+      </div>
+    </div>
+
+    ${pastPhotos.length ? html`
+      <h3>Past Event Photos</h3>
+      <div class="past-photos-grid" style="margin-bottom: 16px;">
+        ${pastPhotos.map((ph, idx) => html`
+          <button type="button" class="past-photo-item kyc-img-btn" data-img-preview="${ph}" data-img-title="Past Event Photo #${idx + 1} - ${user.name}">
+            <img src="${ph}" alt="Past photo">
+            <span class="kyc-img-hint">🔍 View</span>
+          </button>`)}
+      </div>` : ''}
+
+    <h3>Verified Certifications &amp; Abilities</h3>
+    ${certList.length ? html`
+      <div class="certs-list-grid" style="margin-bottom: 16px;">
+        ${certList.map((c) => html`
+          <div class="cert-card-item">
+            <div class="cert-card-info">
+              <span class="cert-card-title">${c.name}</span>
+              ${c.ability ? html`<span class="cert-ability-tag">★ Ability: ${c.ability}</span>` : ''}
+            </div>
+            ${c.cert_photo ? html`
+              <button type="button" class="kyc-img-btn" style="width:54px;height:54px;flex-shrink:0;" data-img-preview="${c.cert_photo}" data-img-title="${c.name} - ${user.name}" data-img-sub="${c.ability || 'Certificate Document'}">
+                <img src="${c.cert_photo}" class="cert-card-thumb" style="width:54px;height:54px;" alt="Certificate photo">
+                <span class="kyc-img-hint" style="font-size:0.55rem;padding:2px;">View</span>
+              </button>` : html`<span class="muted small">No doc</span>`}
+          </div>
+        `)}
+      </div>`
+      : gearCerts.length ? html`
+      <div class="vetting-gear-chips" style="margin-bottom: 16px;">
+        ${gearCerts.map((g) => html`<span class="vetting-gear-chip">✓ ${g.replace(/_/g, ' ')}</span>`)}
+      </div>`
+      : html`<p class="muted small" style="margin-bottom: 16px;">No certificates or special qualifications uploaded.</p>`}
+
     ${p.experience ? html`<h3>Experience</h3><p class="desc">${p.experience}</p>` : ''}
     ${p.about ? html`<h3>About</h3><p class="desc">${p.about}</p>` : ''}
-    ${p.resume ? html`<p><a class="btn btn-ghost" href="${p.resume}" target="_blank" rel="noopener">${raw(icons.file)} Open resume (${p.resume_name})</a></p>` : ''}`}
-    <h3>Feedback history</h3>
-    ${rated.length ? html`<div class="feedback">${rated.map((h) => html`
-      <div class="fb"><div class="fb-head"><b>${h.title}</b><span class="muted">${fmtDate(h.start_at)}</span></div>
-        <div>${stars(h.stars)} <small class="muted">Punctuality ${h.punctuality} · Attitude ${h.attitude} · Performance ${h.performance}</small></div>
-        ${h.comment ? html`<p>${h.comment}</p>` : ''}</div>`)}</div>` : html`<p class="muted">No ratings yet.</p>`}`;
+    ${p.resume ? html`
+      <div class="row" style="margin: 12px 0; gap: 8px;">
+        <button type="button" class="btn btn-ghost" data-view-cv="${p.resume}" data-cv-name="${p.resume_name || 'Resume'}">
+          ${raw(icons.file)} View CV (${p.resume_name})
+        </button>
+      </div>` : ''}`)}`;
+}
+
+function bindProfileBodyEvents(container, data, reloadFn) {
+  const rankSel = $('[data-profile-rank]', container);
+  if (rankSel) {
+    const prevVal = data.stats.rank.key;
+    rankSel.onchange = () => {
+      if (rankSel.value === prevVal) return;
+      rankChangeModal({
+        workerId: data.user.id,
+        workerName: data.user.name,
+        fromLabel: data.stats.rank.name,
+        targetRank: rankSel.value,
+        onDone: reloadFn,
+        onCancel: () => { rankSel.value = prevVal; },
+      });
+    };
+  }
+  const unfreezeBtn = $('[data-unfreeze]', container);
+  if (unfreezeBtn) {
+    unfreezeBtn.onclick = () => busy(unfreezeBtn, async () => {
+      await api(`/api/admin/users/${data.user.id}/unfreeze`, { method: 'POST' });
+      toast('Account unfrozen.');
+      reloadFn();
+    });
+  }
+  for (const b of $$('[data-view-cv]', container)) {
+    b.onclick = () => cvModal(b.dataset.viewCv, b.dataset.cvName);
+  }
+  for (const b of $$('[data-img-preview]', container)) {
+    b.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      imageLightbox(b.dataset.imgPreview, b.dataset.imgTitle, {
+        subtitle: b.dataset.imgSub,
+        filename: `${(b.dataset.imgTitle || 'kyc_photo').replace(/\s+/g, '_')}.png`
+      });
+    };
+  }
 }
 
 async function profileModal(workerId) {
   const data = await api(`/api/admin/workers/${workerId}`);
-  const m = modal(html`${profileBody(data)}<p><a href="#/crew/${workerId}" class="link">Open full page →</a></p>`, { wide: true });
+  let activeTab = 'work';
+  const m = modal(html`<div id="pm-body"></div><p style="margin-top:12px;"><a href="#/crew/${workerId}" class="link">Open full history page →</a></p>`, { wide: true });
   $('a.link', m.el).addEventListener('click', () => m.close());
+  const draw = () => {
+    const box = $('#pm-body', m.el);
+    mount(box, profileBody({ ...data, activeTab }));
+    for (const b of $$('[data-profile-tab]', box)) {
+      b.onclick = () => { activeTab = b.dataset.profileTab; draw(); };
+    }
+    bindProfileBodyEvents(box, data, () => { m.close(); profileModal(workerId); });
+  };
+  draw();
 }
 
 async function crewDetail(view, workerId) {
   const data = await api(`/api/admin/workers/${workerId}`);
-  mount(view, html`<a class="back" href="#/crew">${raw(icons.back)} Crew</a><section class="card">${profileBody(data)}</section>`);
+  let activeTab = 'work';
+  const draw = () => {
+    mount(view, html`<a class="back" href="#/crew">${raw(icons.back)} Crew</a><section class="card" id="crew-detail-card">${profileBody({ ...data, activeTab })}</section>`);
+    for (const b of $$('[data-profile-tab]', view)) {
+      b.onclick = () => { activeTab = b.dataset.profileTab; draw(); };
+    }
+    bindProfileBodyEvents(view, data, () => crewDetail(view, workerId));
+  };
+  draw();
 }
 
