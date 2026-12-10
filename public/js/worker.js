@@ -1745,8 +1745,8 @@ async function profile(view) {
 
   mount(view, html`
     <div class="page-head"><div>
-      <h1>${first ? 'KYC Onboarding &amp; Profile' : 'My profile &amp; KYC Verification'}</h1>
-      <p class="muted">${first ? 'Complete mandatory KYC verification (IC &amp; full-body photos) to unlock job applications.' : 'Keep your contact, KYC documentation, and gear list up to date.'}</p>
+      <h1>${first ? 'Set Up Your Profile' : 'My Profile'}</h1>
+      <p class="muted">${first ? 'Upload your IC, full-body photos, and CV to start applying for shifts.' : 'Keep your contact details, payment info, and profile up to date.'}</p>
     </div></div>
 
     ${state.profile?.is_frozen ? html`
