@@ -876,6 +876,11 @@ async function eventManage(view, id) {
           : a.checkout_at || ended
             ? html`<button class="btn btn-primary btn-sm" data-rate="${a.id}">Rate</button>`
             : !a.checkin_at ? html`<button class="btn btn-ghost btn-sm" data-status="${a.id}" data-to="pending">Remove</button>` : html`<span class="chip chip-live">On shift</span>`}
+        ${a.checkin_at && (a.checkout_at || ended)
+          ? (a.paid_at
+            ? html`<span class="chip chip-approved">Paid ${fmtDate(a.paid_at)}</span><button class="link-btn small" data-undo-paid="${a.id}">Undo</button>`
+            : html`<button class="btn btn-primary btn-sm" data-mark-paid="${a.id}">Approve Paid</button>`)
+          : ''}
         <a href="#/crew/${a.worker_id}" class="btn btn-ghost btn-sm" title="View full work &amp; rating history">History</a>
       </div>
 
