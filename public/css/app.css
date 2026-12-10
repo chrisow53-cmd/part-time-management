@@ -2209,3 +2209,41 @@ select.input-locked {
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
+
+/* ---------- Previous Jobs Card Row (Mobile-Safe) ---------- */
+.hist-row {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+  padding: 14px 16px !important;
+}
+.hist-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.hist-row-pay {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+  text-align: right;
+}
+.hist-row-pay b {
+  font-size: 1rem;
+  color: var(--text);
+}
+.hist-row-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hist-row-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}

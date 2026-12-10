@@ -779,21 +779,27 @@ async function shifts(view) {
         <div class="card-flush list">
           ${history.length ? history.map((s) => html`
             <div class="list-row hist-row cursor-pointer" data-hist-modal="${s.id}" title="Tap to view Event Details &amp; Post-Event Page">
-              <span class="person-text">
-                <b>${s.title}</b>
-                <span class="meta-datetime">${fmtDate(s.start_at)}</span>
-                <span class="muted small">${s.location_name} · <span style="text-decoration:underline;">View Details &amp; Proof</span></span>
-              </span>
-              ${s.status !== 'approved' ? statusChip(s.status)
-                : s.earnings ? html`<span class="dir-stat"><b>${money(s.earnings.amount)}</b>
-                    <small>${s.paid_at ? html`<span class="chip chip-approved">Paid ${fmtDate(s.paid_at)}</span>` : `${s.earnings.hours} h · paid by ${fmtDate(payDueDate(s).toISOString())}`}</small>
-                    ${s.earnings.deduction ? deductionLines(s) : ''}</span>`
-                : html`<span class="muted small">No check-out</span>`}
-              ${s.ratings_disabled ? html`<span></span>`
-                : s.rating_locked ? html`<small class="muted" title="Ratings unlock after ${s.rating_progress?.required || 5} completed shifts">🔒 Rating locked (&lt;${s.rating_progress?.required || 5} shifts)</small>`
-                : s.score_10 != null ? html`<span class="dir-stat"><span class="rating-10-badge">★ ${Number(s.score_10).toFixed(1)}/10</span></span>`
-                : s.stars != null ? html`<span class="dir-stat">${stars(s.stars)}<small>${s.stars.toFixed(1)}</small></span>`
-                : s.status === 'approved' ? html`<small class="muted">Not rated yet</small>` : html`<span></span>`}
+              <div class="hist-row-top">
+                <div class="person-text" style="min-width:0;flex:1;">
+                  <b>${s.title}</b>
+                  <span class="meta-datetime">${fmtDate(s.start_at)}</span>
+                </div>
+                ${s.status !== 'approved' ? statusChip(s.status)
+                  : s.earnings ? html`<div class="hist-row-pay"><b>${money(s.earnings.amount)}</b>
+                      <small>${s.paid_at ? html`<span class="chip chip-approved">Paid ${fmtDate(s.paid_at)}</span>` : `${s.earnings.hours} h · due ${fmtDate(payDueDate(s).toISOString())}`}</small></div>`
+                  : html`<span class="muted small">No check-out</span>`}
+              </div>
+              <div class="hist-row-meta">
+                <span class="muted small">${s.location_name} · <span style="text-decoration:underline;color:var(--accent);">View Details &amp; Proof</span></span>
+                <div class="hist-row-right">
+                  ${s.earnings?.deduction ? deductionLines(s) : ''}
+                  ${s.ratings_disabled ? ''
+                    : s.rating_locked ? html`<small class="muted">🔒 Rating locked (&lt;${s.rating_progress?.required || 5} shifts)</small>`
+                    : s.score_10 != null ? html`<span class="rating-10-badge">★ ${Number(s.score_10).toFixed(1)}/10</span>`
+                    : s.stars != null ? html`<span>${stars(s.stars)}</span>`
+                    : s.status === 'approved' ? html`<small class="muted">Not rated yet</small>` : ''}
+                </div>
+              </div>
             </div>`) : empty('No previous jobs yet', 'Completed shifts will appear here once finished.')}
         </div>
       </details>
