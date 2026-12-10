@@ -129,7 +129,7 @@ async function startSession(req, res, userId) {
 }
 
 const splitTags = (v) => (Array.isArray(v) ? v : String(v || '').split(',')).map((s) => s.trim()).filter(Boolean);
-const PROFILE_REQUIRED = ['phone', 'city', 'avatar', 'ic_front', 'ic_back', 'body_front', 'body_back'];
+const PROFILE_REQUIRED = ['phone', 'city', 'avatar', 'ic_front', 'ic_back', 'body_front', 'body_back', 'resume'];
 const profileComplete = (p) => !!p && PROFILE_REQUIRED.every((k) => Boolean(p[k]));
 
 const getProfile = async (userId) => (await db.get('SELECT * FROM profiles WHERE user_id = ?', userId)) || null;
@@ -217,7 +217,7 @@ app.use(async (req, _res, next) => {
     const sid = parseCookies(req.headers.cookie).sid;
     if (sid) {
       req.user = (await db.get(`
-        SELECT u.id, u.email, u.role, u.name, u.can_organise FROM sessions s JOIN users u ON u.id = s.user_id
+        SELECT u.id, u.email, u.role, u.name, u.name_locked, u.can_organise FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.token = ? AND s.expires_at > ?`, sid, nowIso())) || null;
       req.sid = sid;
     }
@@ -320,9 +320,16 @@ app.put('/api/profile', need('worker'), route(async (req) => {
   const current = (await getProfile(req.user.id)) || {};
   const isAlreadyComplete = profileComplete(current);
 
-  // Once registered, LOCK the "Full Name" field so part-timers cannot edit it.
+  // Allow changing Full Name ONCE; after that it is permanently locked to IC identity.
   if (b.name && b.name.trim() !== req.user.name.trim()) {
-    fail(400, 'Full name cannot be changed. Your name is locked to your IC identity.');
+    if (req.user.name_locked) {
+      fail(400, 'Full name can only be changed once and is now locked to your IC identity.');
+    }
+    const newName = text(b.name, 100);
+    if (!newName) fail(400, 'Enter a valid full name.');
+    await db.run('UPDATE users SET name = ?, name_locked = 1 WHERE id = ?', newName, req.user.id);
+    req.user.name = newName;
+    req.user.name_locked = 1;
   }
 
   // Allow editing Email if requested
@@ -441,6 +448,7 @@ app.put('/api/profile', need('worker'), route(async (req) => {
       p.resume_name = text(b.resume.name, 200) || 'resume';
     }
     if (b.removeResume) p.resume = p.resume_name = null;
+    if (!p.resume) fail(400, 'Please upload your Resume / CV (required).');
   }
 
   await db.run(`
@@ -476,26 +484,37 @@ const PAY_FIELDS = ['pay_method', 'bank_name', 'bank_account_name', 'bank_accoun
 
 /**
  * Strict payment details:
- * Method is locked to 'Bank transfer', and the account holder name is strictly locked
- * to the user's registered IC full name (req.user.name), completely ignoring any client payload.
+ * Supports Bank transfer, DuitNow, and Touch 'n Go eWallet, while strictly locking
+ * the account holder name to the user's registered IC full name (req.user.name).
  */
 function readPayDetails(b, user) {
   const userName = (user && user.name ? user.name.trim() : null) || null;
+  const method = PAY_METHODS.includes(b.pay_method) ? b.pay_method : null;
   const bankName = text(b.bank_name || b.bank, 60) || null;
   const acctNo = text(b.bank_account_no || b.accountNumber, 40).replace(/\s+/g, ' ') || null;
 
-  // If no bank information is provided at all
-  if (!bankName && !acctNo) {
+  if (!method && !bankName && !acctNo) {
     return { pay_method: null, bank_name: null, bank_account_name: null, bank_account_no: null };
   }
 
-  if (!bankName) fail(400, 'Choose your bank.');
-  if (!acctNo) fail(400, 'Enter your bank account number.');
-  if (!/^[0-9 +\-]{6,40}$/.test(acctNo)) fail(400, 'Account numbers can only contain digits, spaces, + and -.');
+  const finalMethod = method || 'Bank transfer';
+  let finalBank = bankName;
+  if (finalMethod !== 'Bank transfer') {
+    finalBank = null;
+  } else if (!finalBank) {
+    fail(400, 'Choose your bank.');
+  }
+
+  if (!acctNo) {
+    fail(400, finalMethod === 'Bank transfer' ? 'Enter your bank account number.'
+      : finalMethod === 'DuitNow' ? 'Enter your DuitNow ID (phone, IC or account number).'
+        : "Enter your Touch 'n Go phone number.");
+  }
+  if (!/^[0-9 +\-]{6,40}$/.test(acctNo)) fail(400, 'Account / ID numbers can only contain digits, spaces, + and -.');
 
   return {
-    pay_method: 'Bank transfer',
-    bank_name: bankName,
+    pay_method: finalMethod,
+    bank_name: finalBank,
     bank_account_name: userName || 'Registered User',
     bank_account_no: acctNo,
   };

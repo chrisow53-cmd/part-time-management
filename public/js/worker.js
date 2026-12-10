@@ -1765,9 +1765,9 @@ async function profile(view) {
         </div>
 
         <label class="field">
-          <span class="label">Full name (Registered IC) * <span class="badge-locked">🔒 Locked to IC</span></span>
-          <input name="name" value="${state.user.name}" readonly disabled class="input-locked" title="Locked to registered IC and cannot be altered.">
-          <span class="hint">Full name is locked to prevent identity tampering. Payouts are made strictly to this name.</span>
+          <span class="label">Full name (Registered IC) * ${state.user.name_locked ? html`<span class="badge-locked">🔒 Locked to IC</span>` : html`<span class="tag">1-Time Edit Allowed</span>`}</span>
+          <input name="name" value="${state.user.name}" maxlength="100" required ${state.user.name_locked ? 'readonly disabled class="input-locked" title="Locked to registered IC and cannot be altered."' : 'placeholder="Enter your exact IC full name"'}>
+          <span class="hint">${state.user.name_locked ? 'Full name is permanently locked to prevent identity tampering. Payouts are made strictly to this name.' : 'You can edit your full name once to match your Malaysian IC. After changing it, it will be locked.'}</span>
         </label>
 
         <div class="field-row">
@@ -1853,8 +1853,8 @@ async function profile(view) {
       </section>
 
       <section class="card form-section">
-        <h2>Certifications &amp; Abilities</h2>
-        <p class="hint">Upload your valid certificates and declare the abilities you possess. Organisers verify these before assigning role-specific, sampling, or technical shifts:</p>
+        <h2>Certifications &amp; Abilities <small class="muted">(Optional)</small></h2>
+        <p class="hint">Optional: upload any valid certificates and declare the abilities you possess. Organisers verify these before assigning role-specific, sampling, or technical shifts:</p>
 
         <div class="certs-builder-card">
           <label class="label"><b>Quick Add Recognized Certificate:</b></label>
@@ -1904,27 +1904,26 @@ async function profile(view) {
         <label class="field"><span class="label">Skills</span><input name="skills" value="${p.skills || ''}" placeholder="e.g. MC, crowd control, sales, sampling"></label>
         <label class="field"><span class="label">Short intro</span>
           <textarea name="about" rows="3" placeholder="A few lines about yourself">${p.about || ''}</textarea></label>
-        <div class="field"><span class="label">Resume / CV (optional)</span>
+        <div class="field"><span class="label">Resume / CV *</span>
           <div class="resume-box" id="resume-box"></div>
           <input type="file" id="cv-in" accept=".pdf,.doc,.docx,image/*" hidden>
-          <span class="hint">PDF, Word or photo, up to 3 MB.</span></div>
+          <span class="hint">Required: PDF, Word or photo, up to 3 MB.</span></div>
       </section>
 
       <section class="card form-section pay-section" id="pay">
         <h2>Payment Details</h2>
         <div class="bank-warning-box">
-          <strong>⚠️ Bank Account Name Notice:</strong>
-          <p>Your bank account holder name must strictly match your registered IC full name (<b>${state.user.name}</b>). Third-party transfers or mismatched names will be rejected by compliance.</p>
+          <strong>⚠️ Account Holder Name Notice:</strong>
+          <p>Your bank or e-wallet account holder name must strictly match your registered IC full name (<b id="ic-name-preview">${state.user.name}</b>). Third-party transfers or mismatched names will be rejected by compliance.</p>
         </div>
         <div class="field-row">
-          <label class="field"><span class="label">Payment method <span class="badge-locked">🔒 Bank Only</span></span>
-            <select name="pay_method_locked" disabled readonly class="input-locked" title="ShiftCrew disbursements are strictly paid via direct Bank Transfer.">
-              <option value="Bank transfer" selected>Bank transfer</option>
+          <label class="field"><span class="label">Payment method *</span>
+            <select name="pay_method" required>
+              ${state.meta.payMethods.map((x) => html`<option value="${x}" ${(p.pay_method || 'Bank transfer') === x ? 'selected' : ''}>${x}</option>`)}
             </select>
-            <input type="hidden" name="pay_method" value="Bank transfer">
           </label>
-          <label class="field"><span class="label">Bank *</span>
-            <select name="bank_name" required>
+          <label class="field" data-bank-only><span class="label">Bank *</span>
+            <select name="bank_name">
               <option value="">Choose bank</option>
               ${state.meta.banks.map((x) => html`<option ${p.bank_name === x ? 'selected' : ''}>${x}</option>`)}
             </select>
@@ -1937,16 +1936,40 @@ async function profile(view) {
           <label class="field">
             <span class="label">Name on the account <span class="badge-locked">🔒 (Locked to IC Name)</span></span>
             <input name="bank_account_name" class="input-locked" readonly disabled maxlength="100" value="${state.user.name}" title="Locked to your registered IC name (${state.user.name}) and cannot be edited.">
-            <span class="hint">Locked to registered IC name (<b>${state.user.name}</b>). Third-party bank accounts are rejected.</span>
+            <span class="hint">Locked to registered IC name (<b id="ic-name-hint">${state.user.name}</b>). Third-party accounts are rejected.</span>
           </label>
         </div>
       </section>
 
-      <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit">${first ? 'Complete KYC &amp; Save Profile' : 'Save Changes'}</button></div>
+      <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit">${first ? 'Complete KYC & Save Profile' : 'Save Changes'}</button></div>
     </form>`);
 
-  // Payment method is strictly locked to direct Bank Transfer.
-  // The user only enters bank_name and bank_account_no; name is locked to IC.
+  const pf = $('#pf');
+  const syncPay = () => {
+    const method = pf.elements.pay_method.value;
+    const isBank = method === 'Bank transfer';
+    $('[data-bank-only]', pf).hidden = !isBank;
+    pf.elements.bank_name.required = isBank;
+    $('#acct-label', pf).textContent = method === 'DuitNow'
+      ? 'DuitNow ID (phone, IC or account no.) *'
+      : method === "Touch 'n Go eWallet"
+        ? "Touch 'n Go phone number *"
+        : 'Account number *';
+    pf.elements.bank_account_no.placeholder = method === "Touch 'n Go eWallet" ? 'e.g. 0123456789' : 'e.g. 1234567890';
+  };
+  pf.elements.pay_method.onchange = syncPay;
+  syncPay();
+
+  if (!state.user.name_locked && pf.elements.name) {
+    pf.elements.name.oninput = () => {
+      const val = pf.elements.name.value.trim() || state.user.name;
+      pf.elements.bank_account_name.value = val;
+      const p1 = $('#ic-name-preview', pf);
+      const p2 = $('#ic-name-hint', pf);
+      if (p1) p1.textContent = val;
+      if (p2) p2.textContent = val;
+    };
+  }
 
   // Past photos gallery render
   const renderPastPhotos = () => {
@@ -2127,13 +2150,20 @@ async function profile(view) {
     body.gear_certs = certsList.map(c => c.name);
     body.past_photos = pastPhotos;
 
-    // Strict payment details: locked to bank transfer and user's registered IC name
-    body.pay_method = 'Bank transfer';
-    body.bank_account_name = state.user.name;
+    // Payment method can be Bank transfer, DuitNow, or Touch 'n Go eWallet;
+    // account holder name remains locked to registered IC name.
+    if (ev.target.elements.pay_method) body.pay_method = ev.target.elements.pay_method.value;
+    body.bank_account_name = (!state.user.name_locked && ev.target.elements.name)
+      ? (ev.target.elements.name.value.trim() || state.user.name)
+      : state.user.name;
     if (ev.target.elements.bank_name) body.bank_name = ev.target.elements.bank_name.value;
     if (ev.target.elements.bank_account_no) body.bank_account_no = ev.target.elements.bank_account_no.value;
     if (ev.target.elements.email) body.email = ev.target.elements.email.value;
     if (ev.target.elements.phone) body.phone = ev.target.elements.phone.value;
+
+    if (!p.resume && !resumeData) {
+      return toast('Please upload your Resume / CV (required).', 'error');
+    }
 
     if (avatarData) body.avatar = avatarData;
     if (icFrontData) body.ic_front = icFrontData;
