@@ -2030,12 +2030,15 @@ function profileBody({ user, profile: p, stats, summary = {}, history = [], rank
                   ${h.comment ? html`<div class="small muted" style="margin-top:2px;">“${h.comment}”</div>` : ''}
                 ` : html`<span class="small muted">Not rated yet</span>`}
               </div>
-              <div style="text-align:right;">
+              <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
                 <b>${money(h.final_pay)}</b>
                 <div class="small muted">
                   ${h.paid_at ? html`<span class="chip chip-approved">Paid ${fmtDate(h.paid_at)}</span>` : 'Unpaid'}
                   ${h.deduction > 0 ? html` · <span class="warn">−${money(h.deduction)}</span>` : ''}
                 </div>
+                ${h.paid_at
+                  ? html`<button type="button" class="link-btn small" data-hist-undo-paid="${h.id}">Undo Paid</button>`
+                  : html`<button type="button" class="btn btn-primary btn-sm" data-hist-paid="${h.id}">Approve Paid</button>`}
               </div>
             </div>
           ` : h.withdrawal_requested ? html`<div class="small warn" style="margin-top:6px;">Late withdrawal reason: “${h.withdrawal_reason || '—'}”</div>` : ''}
@@ -2258,6 +2261,24 @@ function bindProfileBodyEvents(container, data, reloadFn) {
   }
   for (const b of $$('[data-view-cv]', container)) {
     b.onclick = () => cvModal(b.dataset.viewCv, b.dataset.cvName);
+  }
+  for (const b of $$('[data-hist-paid]', container)) {
+    b.onclick = () => {
+      const h = (data.history || []).find((x) => x.id === Number(b.dataset.histPaid));
+      if (!h) return;
+      markPaidModal(
+        { ...h, name: data.user.name, earnings: { gross: h.gross_pay } },
+        { pay: h.pay, pay_unit: h.pay_unit, start_at: h.start_at, end_at: h.end_at },
+        reloadFn
+      );
+    };
+  }
+  for (const b of $$('[data-hist-undo-paid]', container)) {
+    b.onclick = () => busy(b, async () => {
+      await api(`/api/admin/applications/${b.dataset.histUndoPaid}/paid`, { method: 'POST', body: { paid: false } });
+      toast('Payment status reverted to unpaid.');
+      reloadFn();
+    });
   }
   for (const b of $$('[data-img-preview]', container)) {
     b.onclick = (e) => {

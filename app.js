@@ -1611,7 +1611,7 @@ app.post('/api/admin/applications/:id/adjust', need('admin'), route(async (req) 
 // Record that the organiser has paid this person (with custom payment date support).
 app.post('/api/admin/applications/:id/paid', need('admin'), route(async (req) => {
   const { app } = await appForAdmin(req);
-  if (app.status !== 'approved' || !app.checkin_at) fail(400, 'Only crew who worked the shift can be marked as paid.');
+  if (app.status !== 'approved') fail(400, 'Only approved crew can be marked as paid.');
   const paid = Boolean(req.body.paid);
   const paidAt = paid ? (req.body.paid_at ? new Date(req.body.paid_at).toISOString() : nowIso()) : null;
   await db.run('UPDATE applications SET paid_at = ?, updated_at = ? WHERE id = ?', paidAt, nowIso(), app.id);
