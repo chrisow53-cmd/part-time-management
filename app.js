@@ -2119,7 +2119,7 @@ app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.')));
 app.use((err, _req, res, _next) => {
   const status = err.status || (err.type === 'entity.too.large' ? 413 : 500);
   if (status === 500) console.error(err);
-  res.status(status).json({ error: status === 413 ? 'Upload is too large.' : status === 500 ? 'Something went wrong.' : err.message });
+  res.status(status).json({ error: status === 413 ? 'Upload is too large.' : status === 500 ? `Server error: ${err?.message || 'Something went wrong.'}` : err.message });
 });
 
 export default app;
