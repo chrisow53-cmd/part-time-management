@@ -994,6 +994,15 @@ app.post('/api/admin/applications/:id/kick-briefing', need('admin'), route(async
 app.post('/api/applications/:id/checklist', need('worker'), route(async (req) => {
   const app = await ownApplication(req);
   if (app.status !== 'approved') fail(400, 'You are not approved for this shift.');
+  if (req.body.checklist_items !== undefined) {
+    const now = Date.now();
+    const opensAt = new Date(app.start_at).getTime() - 2 * 3600e3;
+    const closesAt = new Date(app.end_at).getTime() + 2 * 3600e3;
+    if (app.checkout_at) fail(400, 'Shift checklist is locked after check-out.');
+    if (!app.checkin_at && (now < opensAt || now > closesAt)) {
+      fail(400, 'Shift Tasks Checklist is only available from 2 hours before the shift starts.');
+    }
+  }
   const preChecklist = req.body.pre_checklist !== undefined ? JSON.stringify(req.body.pre_checklist) : app.pre_checklist;
   const checklistItems = req.body.checklist_items !== undefined ? JSON.stringify(req.body.checklist_items) : app.checklist_items;
   await db.run('UPDATE applications SET pre_checklist = ?, checklist_items = ?, updated_at = ? WHERE id = ?', preChecklist, checklistItems, nowIso(), app.id);
@@ -1003,6 +1012,13 @@ app.post('/api/applications/:id/checklist', need('worker'), route(async (req) =>
 app.post('/api/applications/:id/quantity', need('worker'), route(async (req) => {
   const app = await ownApplication(req);
   if (app.status !== 'approved') fail(400, 'You are not approved for this shift.');
+  const now = Date.now();
+  const opensAt = new Date(app.start_at).getTime() - 2 * 3600e3;
+  const closesAt = new Date(app.end_at).getTime() + 2 * 3600e3;
+  if (app.checkout_at) fail(400, 'Quantity reporting is locked after check-out.');
+  if (!app.checkin_at && (now < opensAt || now > closesAt)) {
+    fail(400, 'Live Quantity Tallies are only available from 2 hours before the shift starts.');
+  }
   const itemName = text(req.body.item_name, 100);
   const count = int(req.body.count);
   const note = text(req.body.note, 300) || null;
