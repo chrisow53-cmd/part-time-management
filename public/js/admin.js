@@ -163,8 +163,8 @@ async function eventForm(view, id) {
         ${textareaWithChips({
           name: 'required_certs',
           label: 'Required Documents / Certifications',
-          placeholder: 'e.g. Typhoid vaccination cert, Food handling training, IC copy',
-          chips: ['Typhoid cert', 'Food handling cert', 'First Aid / CPR', 'CIDB Green Card', 'Driver license (GDL)', 'Valid IC copy'],
+          placeholder: 'e.g. Typhoid cert, Food handling (LPM), Driving license (D/B2), IC copy',
+          chips: ['Typhoid cert', 'Food handling (LPM)', 'Driving license (D/B2)', 'First Aid / CPR', 'Emcee / Hosting', 'AV / Sound setup', 'Photography / Video', 'Valid IC copy'],
           value: e.required_certs || '',
           rows: 2,
         })}

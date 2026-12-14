@@ -26,12 +26,14 @@ const levelOf = (key) => { const i = state.meta.ranks.findIndex((r) => r.key ===
 
 export const STANDARD_CERTS = [
   { name: 'Typhoid Vaccination Certificate', ability: 'F&B sampling and food preparation', desc: 'Valid KKM certified typhoid jab for food handling' },
-  { name: 'Food Handler Training Certificate (LPM)', ability: 'Kitchen hygiene and direct food contact', desc: 'Accredited by Ministry of Health Malaysia' },
+  { name: 'Food Handler Training (LPM)', ability: 'Food & beverage hygiene and booth prep', desc: 'Accredited by Ministry of Health Malaysia' },
+  { name: 'Driving License (Class D / B2)', ability: 'Event runner, logistics & prop delivery', desc: 'Valid JPJ car or motorcycle license' },
   { name: 'First Aid & CPR Certification', ability: 'Event medical first response and crowd safety', desc: 'Red Crescent / St. John / DOSH accredited' },
-  { name: 'CIDB Green Card', ability: 'Exhibition booth staging and heavy rigging', desc: 'Construction Industry Development Board accredited' },
-  { name: 'Forklift / Heavy Machinery License', ability: 'Warehouse logistics and cargo handling', desc: 'Certified industrial forklift operator' },
-  { name: 'Barista & Coffee Brewing Certification', ability: 'Espresso machine operations and specialty coffee', desc: 'SCA or professional academy certified' },
-  { name: 'Goods Driving License (GDL / D)', ability: 'Event logistics van/truck driving', desc: 'Valid JPJ driving license for event transport' },
+  { name: 'Emcee / Event Hosting', ability: 'Stage hosting, roadshow mic & crowd engagement', desc: 'Corporate launches, roadshows & live activations' },
+  { name: 'AV / Sound & Lighting Setup', ability: 'PA system, mic & technical booth support', desc: 'Audio, visual & stage equipment handling' },
+  { name: 'Photography / Videography / Content', ability: 'Event coverage, DSLR & social Reels', desc: 'Live event photo/video production' },
+  { name: 'Musical / Talent Performance', ability: 'Live piano, acoustic, DJ or mascot performance', desc: 'Live entertainment for mall & corporate galas' },
+  { name: 'Barista / Beverage Prep', ability: 'Coffee cart & specialty drink activations', desc: 'Espresso machine & beverage booth operations' },
 ];
 
 export const GEAR_ITEMS = STANDARD_CERTS.map(c => ({ key: c.name, label: c.name, desc: c.ability }));
