@@ -1819,7 +1819,7 @@ async function getUnpaidPayoutRows(organiserId, { eventId = null, scope = 'all' 
   const rows = await db.all(`
     SELECT a.*, u.name AS worker_name, u.email AS worker_email,
            p.phone, p.pay_method, p.bank_name, p.bank_account_name, p.bank_account_no,
-           e.id AS ev_id, e.title AS event_title, e.start_at, e.end_at, e.pay_type, e.pay_rate,
+           e.id AS ev_id, e.title AS event_title, e.start_at, e.end_at, e.pay_unit, e.pay,
            e.checklists AS event_checklists, e.deduction_rules
     FROM applications a
     JOIN events e ON e.id = a.event_id
@@ -1870,11 +1870,15 @@ async function getUnpaidPayoutRows(organiserId, { eventId = null, scope = 'all' 
       title: r.event_title,
       start_at: r.start_at,
       end_at: r.end_at,
-      pay_type: r.pay_type,
-      pay_rate: r.pay_rate,
+      pay_unit: r.pay_unit,
+      pay: r.pay,
       deduction_rules: r.deduction_rules,
     };
     const earn = shiftEarnings(ev, r);
+    const gross = earn ? earn.gross : expectedPay(ev);
+    const finalAmount = r.final_payout_amount != null
+      ? Number(r.final_payout_amount)
+      : Math.max(0, Math.round((gross - (r.deduction || 0) + (r.bonus_amount || 0)) * 100) / 100);
     let chkDefs = [];
     try { chkDefs = JSON.parse(r.event_checklists || '[]'); } catch { chkDefs = []; }
     if (!chkDefs.length) chkDefs = ['Verify uniform & IC badge', 'Setup booth & materials', 'Execute assigned tasks', 'Handover to PIC & area cleanup'];
@@ -1912,11 +1916,11 @@ async function getUnpaidPayoutRows(organiserId, { eventId = null, scope = 'all' 
       tasks_done: subCountsByApp[r.id] || 0,
       tasks_total: taskCountsByEvent[r.ev_id] || 0,
       tallies: qtyByApp[r.id] || [],
-      gross: earn.gross,
+      gross,
       deduction: r.deduction || 0,
       deduction_reason: r.deduction_reason || '',
       bonus_amount: r.bonus_amount || 0,
-      final_amount: earn.amount,
+      final_amount: finalAmount,
       ended,
       live,
     };
