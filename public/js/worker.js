@@ -401,10 +401,10 @@ async function shifts(view) {
     if (!quantityTargets.length) quantityTargets = ['Flyers Distributed', 'Samples Given', 'Customer Inquiries'];
     quantityTargets = quantityTargets.map((q) => (typeof q === 'string' ? q : (q?.label || q?.name || q?.title || 'Item')));
     const myQtys = s.my_quantities || {};
-    const startMs = new Date(s.start_at).getTime();
-    const endMs = new Date(s.end_at).getTime();
-    const taskOpensAt = startMs - 2 * 3600e3;
-    const shiftLiveActive = !s.checkout_at && (Boolean(s.checkin_at) || (now >= taskOpensAt && now <= endMs + 2 * 3600e3));
+    const shiftLiveActive = Boolean(s.checkin_at && !s.checkout_at);
+    const lockHint = s.checkout_at
+      ? 'Shift completed — read-only'
+      : (now >= opens ? 'Check in first to unlock' : `Unlocks after Check-In (${relTime(new Date(opens).toISOString())})`);
 
     let action;
     if (s.checkin_at) {
@@ -538,9 +538,9 @@ async function shifts(view) {
       <div class="tap-checklist-box">
         <div class="tap-checklist-head">
           <h4 style="margin:0;font-size:.88rem;font-weight:700;">Shift Tasks Checklist</h4>
-          <small class="muted">${shiftLiveActive ? `${completedChecklist.length}/${checklistDefs.length} done (${checkPct}%)` : 'Locked until 2h before shift'}</small>
+          <small class="muted">${(shiftLiveActive || s.checkout_at) ? `${completedChecklist.length}/${checklistDefs.length} done (${checkPct}%)` : 'After check-in'}</small>
         </div>
-        ${shiftLiveActive ? html`
+        ${(shiftLiveActive || s.checkout_at) ? html`
           <div class="checklist-progress-bar">
             <div class="checklist-progress-fill" style="width:${checkPct}%;"></div>
           </div>
@@ -549,13 +549,13 @@ async function shifts(view) {
               const isChecked = completedChecklist.includes(taskStr);
               return html`
                 <label class="tap-check-row">
-                  <input type="checkbox" data-shift-check="${idx}" data-shift-id="${s.id}" data-item-text="${taskStr}" ${isChecked ? 'checked' : ''}>
+                  <input type="checkbox" data-shift-check="${idx}" data-shift-id="${s.id}" data-item-text="${taskStr}" ${isChecked ? 'checked' : ''} ${s.checkout_at ? 'disabled' : ''}>
                   <span>${taskStr}</span>
                 </label>`;
             })}
           </div>
         ` : html`
-          <p class="small muted" style="margin:6px 0 0;">🔒 Unlocks 2 hours before shift (${relTime(new Date(taskOpensAt).toISOString())}).</p>
+          <p class="small muted" style="margin:6px 0 0;">🔒 ${lockHint}</p>
         `}
       </div>
 
@@ -565,9 +565,9 @@ async function shifts(view) {
           <h4>Live Quantity Tallies</h4>
           ${shiftLiveActive
             ? html`<button type="button" class="btn btn-ghost btn-sm" data-log-quantity="${s.id}">+ Log Count</button>`
-            : html`<small class="muted">Locked</small>`}
+            : html`<small class="muted">${s.checkout_at ? 'Final' : 'After check-in'}</small>`}
         </div>
-        ${shiftLiveActive ? html`
+        ${(shiftLiveActive || s.checkout_at) ? html`
           <div class="quantity-tally-list">
             ${quantityTargets.map((qName) => {
               const val = myQtys[qName] || 0;
@@ -579,7 +579,7 @@ async function shifts(view) {
             })}
           </div>
         ` : html`
-          <p class="small muted" style="margin:6px 0 0;">🔒 Quantity logging unlocks 2 hours before shift (${relTime(new Date(taskOpensAt).toISOString())}).</p>
+          <p class="small muted" style="margin:6px 0 0;">🔒 ${lockHint}</p>
         `}
       </div>
 
