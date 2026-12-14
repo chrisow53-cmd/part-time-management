@@ -1727,11 +1727,6 @@ async function profile(view) {
   let avatarData = null, resumeData = null, removeResume = false;
   let icFrontData = null, icBackData = null, bodyFrontData = null, bodyBackData = null;
 
-  let pastPhotos = [];
-  try {
-    pastPhotos = Array.isArray(p.past_photos) ? p.past_photos : JSON.parse(p.past_photos || '[]');
-  } catch { pastPhotos = []; }
-
   let currentGear = [];
   try {
     currentGear = Array.isArray(p.gear_certs) ? p.gear_certs : JSON.parse(p.gear_certs || '[]');
@@ -1844,16 +1839,6 @@ async function profile(view) {
                 : html`<div class="kyc-placeholder">${raw(icons.camera)}<span>Full-Body (Back)</span><small>Head-to-toe rear shot</small></div>`}
             </label>
           </div>
-        </div>
-
-        <div style="margin-top: 18px;">
-          <span class="label">Past Event &amp; Work Photos (Optional)</span>
-          <p class="hint">Upload photos of yourself working previous roadshows, flyering, or brand ambassador shifts.</p>
-          <div class="past-photos-grid" id="past-photos-box"></div>
-          <label class="btn btn-ghost btn-sm" style="margin-top: 8px; cursor: pointer; display: inline-flex;">
-            <input type="file" accept="image/*" id="past-photo-in" hidden>
-            ${raw(icons.plus)} Add Past Event Photo
-          </label>
         </div>
       </section>
 
@@ -1975,39 +1960,6 @@ async function profile(view) {
       if (p2) p2.textContent = val;
     };
   }
-
-  // Past photos gallery render
-  const renderPastPhotos = () => {
-    mount($('#past-photos-box'), pastPhotos.length
-      ? pastPhotos.map((src, idx) => html`
-        <div class="past-photo-item" style="position:relative;">
-          <img src="${src}" alt="Past work photo" data-img-preview="${src}" data-img-title="Past Event Photo #${idx + 1}" style="cursor:pointer;" title="Click to view &amp; download">
-          <button type="button" class="past-photo-del" data-del-past="${idx}" title="Remove photo">×</button>
-        </div>`)
-      : html`<span class="muted small">No past event photos uploaded.</span>`);
-
-    for (const img of $$('[data-img-preview]', $('#past-photos-box'))) {
-      img.onclick = () => imageLightbox(img.dataset.imgPreview, img.dataset.imgTitle);
-    }
-
-    for (const b of $$('[data-del-past]')) {
-      b.onclick = () => {
-        pastPhotos.splice(Number(b.dataset.delPast), 1);
-        renderPastPhotos();
-      };
-    }
-  };
-  renderPastPhotos();
-
-  $('#past-photo-in').onchange = async (ev) => {
-    const f = ev.target.files[0];
-    if (!f) return;
-    try {
-      const compressed = await compressImage(f, 1000, 0.82);
-      pastPhotos.push(compressed);
-      renderPastPhotos();
-    } catch (err) { toast(err.message, 'error'); }
-  };
 
   // Wire up KYC image inputs
   const bindKycInput = (inputId, dropId, onData) => {
@@ -2160,7 +2112,6 @@ async function profile(view) {
     const body = Object.fromEntries(fd);
     body.certificates = certsList;
     body.gear_certs = certsList.map(c => c.name);
-    body.past_photos = pastPhotos;
 
     // Payment method can be Bank transfer, DuitNow, or Touch 'n Go eWallet;
     // account holder name remains locked to registered IC name.
