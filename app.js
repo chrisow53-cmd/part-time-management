@@ -477,7 +477,7 @@ app.put('/api/profile', need('worker'), route(async (req) => {
 
 // ---------- payment details ----------
 
-const PAY_METHODS = ['Bank transfer', 'DuitNow', "Touch 'n Go eWallet"];
+const PAY_METHODS = ['Bank transfer'];
 const BANKS = ['Maybank', 'CIMB Bank', 'Public Bank', 'RHB Bank', 'Hong Leong Bank', 'AmBank', 'Bank Islam',
   'Bank Rakyat', 'BSN', 'Alliance Bank', 'Affin Bank', 'OCBC Bank', 'UOB', 'HSBC', 'Standard Chartered',
   'Agrobank', 'Bank Muamalat', 'GXBank', 'Other'];
@@ -485,37 +485,25 @@ const PAY_FIELDS = ['pay_method', 'bank_name', 'bank_account_name', 'bank_accoun
 
 /**
  * Strict payment details:
- * Supports Bank transfer, DuitNow, and Touch 'n Go eWallet, while strictly locking
- * the account holder name to the user's registered IC full name (req.user.name).
+ * Supports Bank transfer only, while strictly locking the account holder name
+ * to the user's registered IC full name (req.user.name).
  */
 function readPayDetails(b, user) {
   const userName = (user && user.name ? user.name.trim() : null) || null;
-  const method = PAY_METHODS.includes(b.pay_method) ? b.pay_method : null;
   const bankName = text(b.bank_name || b.bank, 60) || null;
   const acctNo = text(b.bank_account_no || b.accountNumber, 40).replace(/\s+/g, ' ') || null;
 
-  if (!method && !bankName && !acctNo) {
+  if (!bankName && !acctNo) {
     return { pay_method: null, bank_name: null, bank_account_name: null, bank_account_no: null };
   }
 
-  const finalMethod = method || 'Bank transfer';
-  let finalBank = bankName;
-  if (finalMethod !== 'Bank transfer') {
-    finalBank = null;
-  } else if (!finalBank) {
-    fail(400, 'Choose your bank.');
-  }
-
-  if (!acctNo) {
-    fail(400, finalMethod === 'Bank transfer' ? 'Enter your bank account number.'
-      : finalMethod === 'DuitNow' ? 'Enter your DuitNow ID (phone, IC or account number).'
-        : "Enter your Touch 'n Go phone number.");
-  }
-  if (!/^[0-9 +\-]{6,40}$/.test(acctNo)) fail(400, 'Account / ID numbers can only contain digits, spaces, + and -.');
+  if (!bankName) fail(400, 'Choose your bank.');
+  if (!acctNo) fail(400, 'Enter your bank account number.');
+  if (!/^[0-9 +\-]{6,40}$/.test(acctNo)) fail(400, 'Account numbers can only contain digits, spaces, + and -.');
 
   return {
-    pay_method: finalMethod,
-    bank_name: finalBank,
+    pay_method: 'Bank transfer',
+    bank_name: bankName,
     bank_account_name: userName || 'Registered User',
     bank_account_no: acctNo,
   };

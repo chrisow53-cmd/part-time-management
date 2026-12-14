@@ -1903,17 +1903,15 @@ async function profile(view) {
       <section class="card form-section pay-section" id="pay">
         <h2>Payment Details</h2>
         <div class="bank-warning-box">
-          <strong>⚠️ Account Holder Name Notice:</strong>
-          <p>Your bank or e-wallet account holder name must strictly match your registered IC full name (<b id="ic-name-preview">${state.user.name}</b>). Third-party transfers or mismatched names will be rejected by compliance.</p>
+          <strong>⚠️ Bank Account Name Notice:</strong>
+          <p>Your bank account holder name must strictly match your registered IC full name (<b id="ic-name-preview">${state.user.name}</b>). Third-party transfers or mismatched names will be rejected by compliance.</p>
         </div>
         <div class="field-row">
-          <label class="field"><span class="label">Payment method *</span>
-            <select name="pay_method" required>
-              ${state.meta.payMethods.map((x) => html`<option value="${x}" ${(p.pay_method || 'Bank transfer') === x ? 'selected' : ''}>${x}</option>`)}
-            </select>
+          <label class="field"><span class="label">Payment method <span class="badge-locked">🔒 Locked</span></span>
+            <input name="pay_method" class="input-locked" readonly disabled value="Bank transfer" title="Only Bank transfer is supported.">
           </label>
           <label class="field" data-bank-only><span class="label">Bank *</span>
-            <select name="bank_name">
+            <select name="bank_name" required>
               <option value="">Choose bank</option>
               ${state.meta.banks.map((x) => html`<option ${p.bank_name === x ? 'selected' : ''}>${x}</option>`)}
             </select>
@@ -1935,20 +1933,6 @@ async function profile(view) {
     </form>`);
 
   const pf = $('#pf');
-  const syncPay = () => {
-    const method = pf.elements.pay_method.value;
-    const isBank = method === 'Bank transfer';
-    $('[data-bank-only]', pf).hidden = !isBank;
-    pf.elements.bank_name.required = isBank;
-    $('#acct-label', pf).textContent = method === 'DuitNow'
-      ? 'DuitNow ID (phone, IC or account no.) *'
-      : method === "Touch 'n Go eWallet"
-        ? "Touch 'n Go phone number *"
-        : 'Account number *';
-    pf.elements.bank_account_no.placeholder = method === "Touch 'n Go eWallet" ? 'e.g. 0123456789' : 'e.g. 1234567890';
-  };
-  pf.elements.pay_method.onchange = syncPay;
-  syncPay();
 
   if (!state.user.name_locked && pf.elements.name) {
     pf.elements.name.oninput = () => {
@@ -2113,9 +2097,9 @@ async function profile(view) {
     body.certificates = certsList;
     body.gear_certs = certsList.map(c => c.name);
 
-    // Payment method can be Bank transfer, DuitNow, or Touch 'n Go eWallet;
+    // Payment method is strictly Bank transfer;
     // account holder name remains locked to registered IC name.
-    if (ev.target.elements.pay_method) body.pay_method = ev.target.elements.pay_method.value;
+    body.pay_method = 'Bank transfer';
     body.bank_account_name = (!state.user.name_locked && ev.target.elements.name)
       ? (ev.target.elements.name.value.trim() || state.user.name)
       : state.user.name;
