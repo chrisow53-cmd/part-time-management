@@ -119,6 +119,34 @@ export function confirmDialog(message, okLabel = 'Confirm', danger = false) {
  * @param {string} [props.className=''] - Additional CSS classes
  * @returns {Safe} HTML template markup
  */
+function parseChipTokens(value, sep = ', ') {
+  const str = String(value || '');
+  if (!str.trim()) return [];
+  const splitter = sep.includes('\n') ? /\r?\n+/ : /[\n,;]+/;
+  return str.split(splitter).map((s) => s.trim()).filter(Boolean);
+}
+
+function hasChipToken(value, chipText, sep = ', ') {
+  const target = String(chipText || '').trim().toLowerCase();
+  if (!target) return false;
+  return parseChipTokens(value, sep).some((t) => t.toLowerCase() === target);
+}
+
+function syncChipFieldState(container) {
+  if (!container) return;
+  const ta = container.querySelector('textarea');
+  if (!ta) return;
+  container.querySelectorAll('.quick-add-chip').forEach((btn) => {
+    const chipText = btn.dataset.chip || '';
+    const sep = btn.dataset.sep != null ? btn.dataset.sep : ', ';
+    const active = hasChipToken(ta.value, chipText, sep);
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.textContent = active ? `✓ ${chipText}` : `+ ${chipText}`;
+    btn.title = active ? `Remove "${chipText}"` : `Add "${chipText}"`;
+  });
+}
+
 export function textareaWithChips({
   label = '',
   placeholder = '',
@@ -152,24 +180,31 @@ export function textareaWithChips({
       >${value || ''}</textarea>
       ${!isLocked && chips && chips.length ? html`
         <div class="quick-add-chips-bar" role="group" aria-label="Quick-add options">
-          ${chips.map((c) => html`
-            <button
-              type="button"
-              class="quick-add-chip"
-              data-target="${uid}"
-              data-chip="${c}"
-              data-sep="${separator}"
-              title="Add &ldquo;${c}&rdquo;"
-            >+ ${c}</button>
-          `)}
+          ${chips.map((c) => {
+            const active = hasChipToken(value, c, separator);
+            return html`
+              <button
+                type="button"
+                class="quick-add-chip ${active ? 'is-active' : ''}"
+                data-target="${uid}"
+                data-chip="${c}"
+                data-sep="${separator}"
+                aria-pressed="${active ? 'true' : 'false'}"
+                title="${active ? 'Remove' : 'Add'} &ldquo;${c}&rdquo;"
+              >${active ? '✓' : '+'} ${c}</button>
+            `;
+          })}
         </div>
       ` : ''}
     </div>
   `;
 }
 
-/** Global click delegator for any quick-add chips */
+/** Global click & input delegator for any quick-add chips */
 export function initQuickAddChips(root = document) {
+  if (root.__quickAddChipsInit) return;
+  root.__quickAddChipsInit = true;
+
   root.addEventListener('click', (ev) => {
     const btn = ev.target.closest('.quick-add-chip');
     if (!btn) return;
@@ -177,16 +212,22 @@ export function initQuickAddChips(root = document) {
     const targetId = btn.dataset.target;
     const chipText = btn.dataset.chip;
     const sep = btn.dataset.sep != null ? btn.dataset.sep : ', ';
-    const ta = document.getElementById(targetId) || btn.closest('.field-with-chips')?.querySelector('textarea');
+    const container = btn.closest('.field-with-chips');
+    const ta = document.getElementById(targetId) || container?.querySelector('textarea');
     if (!ta || !chipText) return;
 
-    const current = ta.value.trim();
-    if (!current) {
-      ta.value = chipText;
+    const targetLower = chipText.trim().toLowerCase();
+    const tokens = parseChipTokens(ta.value, sep);
+    const exists = tokens.some((t) => t.toLowerCase() === targetLower);
+
+    if (exists) {
+      ta.value = tokens.filter((t) => t.toLowerCase() !== targetLower).join(sep);
     } else {
-      const clean = current.replace(/[.,;]+$/, '');
-      ta.value = `${clean}${sep}${chipText}`;
+      tokens.push(chipText.trim());
+      ta.value = tokens.join(sep);
     }
+
+    syncChipFieldState(container);
     ta.dispatchEvent(new Event('input', { bubbles: true }));
     ta.dispatchEvent(new Event('change', { bubbles: true }));
     ta.focus();
@@ -194,6 +235,12 @@ export function initQuickAddChips(root = document) {
       const len = ta.value.length;
       ta.setSelectionRange(len, len);
     }
+  });
+
+  root.addEventListener('input', (ev) => {
+    const ta = ev.target.closest('.chips-textarea');
+    if (!ta) return;
+    syncChipFieldState(ta.closest('.field-with-chips'));
   });
 }
 

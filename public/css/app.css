@@ -1772,6 +1772,18 @@ select.input-locked {
   transform: scale(0.96);
 }
 
+.quick-add-chip.is-active {
+  border: 1px solid var(--brand);
+  background: rgba(13, 148, 136, 0.22);
+  color: #5eead4;
+  font-weight: 600;
+}
+
+.quick-add-chip.is-active:hover {
+  background: rgba(13, 148, 136, 0.32);
+  color: #99f6e4;
+}
+
 /* ---------- Certifications & Abilities Upload Module ---------- */
 .certs-builder-card {
   background: var(--surface-2);
