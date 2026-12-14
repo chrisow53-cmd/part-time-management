@@ -300,6 +300,22 @@ app.get('/api/me', route(async (req) => {
       out.stats.avgStars = null;
       out.stats.avgScore10 = null;
     }
+    const opensThresholdIso = new Date(Date.now() + CHECKIN_OPENS_MIN * 6e4).toISOString();
+    const nowIsoStr = nowIso();
+    out.liveShift = await db.get(`
+      SELECT a.id, a.event_id, a.checkin_at, e.title, e.start_at, e.end_at
+      FROM applications a
+      JOIN events e ON e.id = a.event_id
+      WHERE a.worker_id = ?
+        AND a.status = 'approved'
+        AND a.checkout_at IS NULL
+        AND (
+          a.checkin_at IS NOT NULL
+          OR (e.start_at <= ? AND e.end_at >= ?)
+        )
+      ORDER BY (a.checkin_at IS NOT NULL) DESC, e.start_at ASC
+      LIMIT 1
+    `, req.user.id, opensThresholdIso, nowIsoStr) || null;
   }
   return out;
 }));

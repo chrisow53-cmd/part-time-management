@@ -16,14 +16,23 @@ const NAV = {
   ],
 };
 
+function getNav(role) {
+  const base = NAV[role] || [];
+  if (role === 'worker' && state.liveShift) {
+    return [{ href: '#/live', label: 'Live Shift', match: /^\/live/, live: true }, ...base];
+  }
+  return base;
+}
+
 export async function refreshMe() {
   const me = await api('/api/me');
   Object.assign(state, { user: me.user, meta: me.meta, profile: me.profile || null,
-    profileComplete: !!me.profileComplete, stats: me.stats || null });
+    profileComplete: !!me.profileComplete, stats: me.stats || null, liveShift: me.liveShift || null });
 }
 
 function shell() {
   const role = state.user.role;
+  const navItems = getNav(role);
   const who = role === 'worker'
     ? html`${avatar(state.profile?.avatar, state.user.name, 30)}<span class="who-name">${state.user.name}</span>${state.stats ? rankBadge(state.stats.rank) : ''}`
     : html`<span class="who-role">Organiser</span><span class="who-name">${state.user.name}</span>`;
@@ -33,13 +42,13 @@ function shell() {
         <img src="/logo.png" class="brand-logo" alt="">
         <span>ShiftCrew</span>
       </a>
-      <nav class="nav nav-top">${NAV[role].map((n) => html`<a href="${n.href}" data-nav="${n.href}">${n.label}</a>`)}</nav>
+      <nav class="nav nav-top">${navItems.map((n) => html`<a href="${n.href}" data-nav="${n.href}">${n.live ? html`<span class="nav-live-dot"></span>` : ''}${n.label}</a>`)}</nav>
       <div class="who">${who}
         ${state.user.can_organise ? html`<button class="btn btn-ghost btn-sm switch" id="switch-role">${role === 'admin' ? 'Part-timer view' : 'Organiser view'}</button>` : ''}
         <button class="btn btn-ghost btn-sm" id="logout">Log out</button></div>
     </header>
     <main id="view" class="view"></main>
-    <nav class="nav nav-bottom">${NAV[role].map((n) => html`<a href="${n.href}" data-nav="${n.href}">${n.label}</a>`)}</nav>`);
+    <nav class="nav nav-bottom">${navItems.map((n) => html`<a href="${n.href}" data-nav="${n.href}">${n.live ? html`<span class="nav-live-dot"></span>` : ''}${n.label}</a>`)}</nav>`);
   const sw = $('#switch-role');
   if (sw) sw.onclick = () => switchRole(role === 'admin' ? 'worker' : 'admin');
   $('#logout').onclick = async () => {
@@ -62,13 +71,15 @@ export async function switchRole(role) {
 let shellFor = null;
 export async function render() {
   if (!state.user) { shellFor = null; return renderAuth(); }
-  const key = `${state.user.id}:${state.user.role}:${state.user.can_organise}:${state.user.name}:${state.profile?.avatar}:${state.stats?.rank.key}`;
+  const key = `${state.user.id}:${state.user.role}:${state.user.can_organise}:${state.user.name}:${state.profile?.avatar}:${state.stats?.rank.key}:${!!state.liveShift}`;
   if (shellFor !== key) { shell(); shellFor = key; }
 
   const path = location.hash.replace(/^#/, '') || '/';
   const role = state.user.role;
+  const navItems = getNav(role);
   for (const a of $$('[data-nav]')) {
-    a.classList.toggle('active', NAV[role].find((n) => n.href === a.dataset.nav).match.test(path));
+    const item = navItems.find((n) => n.href === a.dataset.nav);
+    a.classList.toggle('active', item ? item.match.test(path) : false);
   }
   const view = $('#view');
   view.scrollTop = 0;
@@ -78,6 +89,7 @@ export async function render() {
     else {
       // New part-timers fill in their profile once before anything else.
       if (!state.profileComplete && !path.startsWith('/profile')) { location.replace('#/profile'); return; }
+      if (path === '/' && state.liveShift?.checkin_at) { location.replace('#/live'); return; }
       await worker.route(path, view);
     }
   } catch (err) {

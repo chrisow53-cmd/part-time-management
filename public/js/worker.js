@@ -13,6 +13,7 @@ import { refreshMe, render } from './main.js';
 
 export async function route(path, view) {
   if (path === '/' || path === '/shifts') return shifts(view);
+  if (path === '/live') return shifts(view, { liveMode: true });
   if (path === '/jobs') return jobs(view);
   const chat = path.match(/^\/shifts\/chat\/(\d+)$/);
   if (chat) return chatPage(view, Number(chat[1]), '#/shifts', 'Dashboard');
@@ -304,7 +305,7 @@ let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
 let selectedDate = null; // 'YYYY-MM-DD' or null
 
-async function shifts(view) {
+async function shifts(view, { liveMode = false } = {}) {
   const data = await api('/api/my/shifts');
   const all = data.shifts || [];
   const now = Date.now();
@@ -313,7 +314,7 @@ async function shifts(view) {
     .sort((a, b) => new Date(a.start_at) - new Date(b.start_at));
   const waiting = all.filter((s) => s.status === 'pending' && new Date(s.end_at) > now);
   const history = all.filter((s) => !active.includes(s) && !waiting.includes(s) && s.status !== 'cancelled');
-  const reload = () => shifts(view);
+  const reload = async () => { await refreshMe(); return shifts(view, { liveMode }); };
 
   // Compute pending & received payouts
   let pendingPayout = 0;
@@ -470,7 +471,7 @@ async function shifts(view) {
     </div>`;
   };
 
-  const openShiftWorkspace = (s, initialTab) => {
+  const renderShiftWorkspaceContent = (s, activeTab) => {
     const opens = new Date(s.start_at).getTime() - opensMs;
     const callMin = s.call_time_min || 30;
     const callTime = new Date(new Date(s.start_at).getTime() - callMin * 6e4);
@@ -479,96 +480,77 @@ async function shifts(view) {
     const picName = s.pic_name || s.organiser || 'Event Lead';
     const picPhone = s.pic_phone || '';
     const cleanPhone = picPhone.replace(/\D/g, '');
-    let activeTab = initialTab || (s.checkin_at && !s.checkout_at ? 'tasks' : 'overview');
 
-    const m = modal(html`<div id="shift-ws-root"></div>`);
-    const wsReload = async () => { m.close(); await reload(); };
+    let preCheck = {};
+    try { preCheck = typeof s.pre_checklist === 'string' ? JSON.parse(s.pre_checklist || '{}') : (s.pre_checklist || {}); } catch { preCheck = {}; }
 
-    const renderWs = () => {
-      let preCheck = {};
-      try { preCheck = typeof s.pre_checklist === 'string' ? JSON.parse(s.pre_checklist || '{}') : (s.pre_checklist || {}); } catch { preCheck = {}; }
-
-      let rundownList = [];
-      try { rundownList = typeof s.rundown === 'string' ? JSON.parse(s.rundown || '[]') : (s.rundown || []); } catch { rundownList = []; }
-      if (!rundownList.length) {
-        rundownList = [
-          { time: fmtTime(callTime), title: 'Briefing & Roll Call', desc: 'Meet PIC and receive materials' },
-          { time: fmtTime(s.start_at), title: 'Shift Commencement', desc: 'Stationed at assigned post' },
-          { time: fmtTime(s.end_at), title: 'Shift Wrap-up & Checkout', desc: 'Handover & daily tally check' },
-        ];
-      }
-      const curTimeMinutes = new Date().getHours() * 60 + new Date().getMinutes();
-      const parseTimeMin = (str) => {
-        const match = (str || '').match(/(\d+):(\d+)\s*(AM|PM)?/i);
-        if (!match) return 0;
-        let h = parseInt(match[1], 10);
-        const mins = parseInt(match[2], 10);
-        const meridiem = match[3]?.toUpperCase();
-        if (meridiem === 'PM' && h < 12) h += 12;
-        if (meridiem === 'AM' && h === 12) h = 0;
-        return h * 60 + mins;
-      };
-      let activeRundownIdx = -1;
-      if (s.checkin_at) {
-        for (let i = 0; i < rundownList.length; i++) {
-          const curBlockMin = parseTimeMin(rundownList[i].time);
-          const nextBlockMin = i + 1 < rundownList.length ? parseTimeMin(rundownList[i + 1].time) : 24 * 60;
-          if (curTimeMinutes >= curBlockMin && curTimeMinutes < nextBlockMin) {
-            activeRundownIdx = i;
-            break;
-          }
+    let rundownList = [];
+    try { rundownList = typeof s.rundown === 'string' ? JSON.parse(s.rundown || '[]') : (s.rundown || []); } catch { rundownList = []; }
+    if (!rundownList.length) {
+      rundownList = [
+        { time: fmtTime(callTime), title: 'Briefing & Roll Call', desc: 'Meet PIC and receive materials' },
+        { time: fmtTime(s.start_at), title: 'Shift Commencement', desc: 'Stationed at assigned post' },
+        { time: fmtTime(s.end_at), title: 'Shift Wrap-up & Checkout', desc: 'Handover & daily tally check' },
+      ];
+    }
+    const curTimeMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+    const parseTimeMin = (str) => {
+      const match = (str || '').match(/(\d+):(\d+)\s*(AM|PM)?/i);
+      if (!match) return 0;
+      let h = parseInt(match[1], 10);
+      const mins = parseInt(match[2], 10);
+      const meridiem = match[3]?.toUpperCase();
+      if (meridiem === 'PM' && h < 12) h += 12;
+      if (meridiem === 'AM' && h === 12) h = 0;
+      return h * 60 + mins;
+    };
+    let activeRundownIdx = -1;
+    if (s.checkin_at) {
+      for (let i = 0; i < rundownList.length; i++) {
+        const curBlockMin = parseTimeMin(rundownList[i].time);
+        const nextBlockMin = i + 1 < rundownList.length ? parseTimeMin(rundownList[i + 1].time) : 24 * 60;
+        if (curTimeMinutes >= curBlockMin && curTimeMinutes < nextBlockMin) {
+          activeRundownIdx = i;
+          break;
         }
-        if (activeRundownIdx === -1) activeRundownIdx = 0;
       }
+      if (activeRundownIdx === -1) activeRundownIdx = 0;
+    }
 
-      let checklistDefs = [];
-      try { checklistDefs = typeof s.checklists === 'string' ? JSON.parse(s.checklists || '[]') : (s.checklists || []); } catch { checklistDefs = []; }
-      if (!checklistDefs.length) checklistDefs = ['Verify uniform & IC badge', 'Setup booth & materials', 'Execute assigned tasks', 'Handover to PIC & area cleanup'];
+    let checklistDefs = [];
+    try { checklistDefs = typeof s.checklists === 'string' ? JSON.parse(s.checklists || '[]') : (s.checklists || []); } catch { checklistDefs = []; }
+    if (!checklistDefs.length) checklistDefs = ['Verify uniform & IC badge', 'Setup booth & materials', 'Execute assigned tasks', 'Handover to PIC & area cleanup'];
 
-      let completedChecklist = [];
-      try { completedChecklist = typeof s.checklist_items === 'string' ? JSON.parse(s.checklist_items || '[]') : (s.checklist_items || []); } catch { completedChecklist = []; }
-      const checkPct = checklistDefs.length ? Math.round((completedChecklist.filter((x) => checklistDefs.includes(x)).length / checklistDefs.length) * 100) : 0;
+    let completedChecklist = [];
+    try { completedChecklist = typeof s.checklist_items === 'string' ? JSON.parse(s.checklist_items || '[]') : (s.checklist_items || []); } catch { completedChecklist = []; }
+    const checkPct = checklistDefs.length ? Math.round((completedChecklist.filter((x) => checklistDefs.includes(x)).length / checklistDefs.length) * 100) : 0;
 
-      let quantityTargets = [];
-      try { quantityTargets = typeof s.quantity_targets === 'string' ? JSON.parse(s.quantity_targets || '[]') : (s.quantity_targets || []); } catch { quantityTargets = []; }
-      if (!quantityTargets.length) quantityTargets = ['Flyers Distributed', 'Samples Given', 'Customer Inquiries'];
-      quantityTargets = quantityTargets.map((q) => (typeof q === 'string' ? q : (q?.label || q?.name || q?.title || 'Item')));
-      const myQtys = s.my_quantities || {};
-      const shiftLiveActive = Boolean(s.checkin_at && !s.checkout_at);
-      const lockHint = s.checkout_at
-        ? 'Shift completed — read-only'
-        : (now >= opens ? 'Check in first to unlock' : `Unlocks after Check-In (${relTime(new Date(opens).toISOString())})`);
+    let quantityTargets = [];
+    try { quantityTargets = typeof s.quantity_targets === 'string' ? JSON.parse(s.quantity_targets || '[]') : (s.quantity_targets || []); } catch { quantityTargets = []; }
+    if (!quantityTargets.length) quantityTargets = ['Flyers Distributed', 'Samples Given', 'Customer Inquiries'];
+    quantityTargets = quantityTargets.map((q) => (typeof q === 'string' ? q : (q?.label || q?.name || q?.title || 'Item')));
+    const myQtys = s.my_quantities || {};
+    const shiftLiveActive = Boolean(s.checkin_at && !s.checkout_at);
+    const lockHint = s.checkout_at
+      ? 'Shift completed — read-only'
+      : (now >= opens ? 'Check in first to unlock' : `Unlocks after Check-In (${relTime(new Date(opens).toISOString())})`);
 
-      let action;
-      if (s.checkin_at) {
-        action = html`<button class="btn btn-primary btn-lg btn-block" data-out="${s.id}">${raw(icons.camera)} Check out</button>`;
-      } else if (now >= opens) {
-        action = html`<button class="btn btn-primary btn-lg btn-block" data-in="${s.id}">${raw(icons.camera)} Check in</button>`;
-      } else {
-        action = html`<button class="btn btn-ghost btn-block" disabled>Check-in opens ${relTime(new Date(opens).toISOString())}</button>`;
-      }
+    let action;
+    if (s.checkin_at) {
+      action = html`<button class="btn btn-primary btn-lg btn-block" data-out="${s.id}">${raw(icons.camera)} Check out</button>`;
+    } else if (now >= opens) {
+      action = html`<button class="btn btn-primary btn-lg btn-block" data-in="${s.id}">${raw(icons.camera)} Check in</button>`;
+    } else {
+      action = html`<button class="btn btn-ghost btn-block" disabled>Check-in opens ${relTime(new Date(opens).toISOString())}</button>`;
+    }
 
-      mount($('#shift-ws-root', m.el), html`
-        <div class="shift-ws-header">
-          <div class="card-corner-badges" style="margin-bottom:6px;">
-            <span class="job-badge-category">${category}</span>
-            <span class="job-badge-batch">${batches > 1 ? (s.batch_label || `Batch ${s.batch_number || 1}`) : '1 Batch'}</span>
-            ${s.chosen_roles ? html`<span class="tag">${s.chosen_roles}</span>` : ''}
-            ${s.checkin_at ? html`<span class="chip chip-live">On shift</span>` : statusChip('approved')}
-          </div>
-          <h2 style="margin:0 0 6px;">${s.title}</h2>
-          <div class="meta" style="margin:0;gap:4px;">
-            <span class="meta-datetime">${raw(icons.clock)} ${fmtRange(s.start_at, s.end_at)}</span>
-            <span class="call-time-badge">${raw(icons.clock)} Call Time: ${fmtTime(callTime)} (${callMin} mins prior · unpaid)</span>
-            <span>${raw(icons.pin)} ${s.location_name} · <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">Directions</a></span>
-            <span>${raw(icons.cash)} Expected Payout: <b>${money(expectedPay(s))}</b> for the shift</span>
-          </div>
-        </div>
-
+    return {
+      opens, callMin, callTime, category, batches, picName, picPhone, cleanPhone, action,
+      body: html`
         <div class="shift-ws-tabs" role="tablist">
-          <button type="button" class="shift-ws-tab ${activeTab === 'overview' ? 'is-active' : ''}" data-ws-tab="overview">Overview</button>
-          <button type="button" class="shift-ws-tab ${activeTab === 'prep' ? 'is-active' : ''}" data-ws-tab="prep">Schedule &amp; Prep</button>
           <button type="button" class="shift-ws-tab ${activeTab === 'tasks' ? 'is-active' : ''}" data-ws-tab="tasks">Tasks &amp; Counts</button>
+          <button type="button" class="shift-ws-tab ${activeTab === 'prep' ? 'is-active' : ''}" data-ws-tab="prep">Schedule &amp; Prep</button>
+          <button type="button" class="shift-ws-tab ${activeTab === 'overview' ? 'is-active' : ''}" data-ws-tab="overview">Event Info</button>
         </div>
 
         <div class="shift-ws-body">
@@ -603,10 +585,10 @@ async function shifts(view) {
               </div>` : html`
               <div class="briefing-box">
                 <div class="briefing-meta">
-                  <span class="briefing-tag">⚠️ Mandatory Briefing</span>
-                  <span class="small">Arrive by Call Time to join briefing. Organisers may kick unbriefed crew.</span>
+                  <span class="briefing-tag">Mandatory Briefing</span>
+                  <span class="small">Arrive by Call Time to join briefing.</span>
                 </div>
-                <button type="button" class="btn btn-warning btn-sm" data-join-briefing="${s.id}">Join Briefing Now</button>
+                <button type="button" class="btn btn-warning btn-sm" data-join-briefing="${s.id}">Join Briefing</button>
               </div>`}
 
             <div class="meta" style="margin: 10px 0; gap: 4px;">
@@ -616,7 +598,7 @@ async function shifts(view) {
 
             ${s.withdrawal_requested ? html`
               <div class="callout callout-warn">
-                <strong>⚠️ Late Withdrawal Requested (&lt;24h):</strong> Awaiting organiser response. Reason: "${s.withdrawal_reason || 'Emergency'}"
+                <strong>Late Withdrawal Requested (&lt;24h):</strong> Awaiting organiser response. Reason: "${s.withdrawal_reason || 'Emergency'}"
               </div>` : ''}
 
             ${s.replacement_status ? html`
@@ -627,14 +609,12 @@ async function shifts(view) {
                 </span>
               </div>` : ''}
 
-            <button class="link-btn small" data-terms="${s.id}" style="margin: 8px 0;">Pay calculator, payment &amp; rules</button>
-            <div class="shift-action">${action}
-              ${!s.checkin_at && s.status === 'approved' && !s.withdrawal_requested ? html`
-                <div class="row" style="margin-top: 8px; gap: 8px;">
-                  <button class="btn btn-ghost btn-sm" data-substitute="${s.id}">${raw(icons.users || '')} Find Replacement</button>
-                  <button class="btn btn-ghost btn-sm btn-danger-text" data-cancel="${s.id}">Can't make it / Withdraw</button>
-                </div>` : ''}
-            </div>
+            <button class="link-btn small" data-terms="${s.id}" style="margin: 6px 0;">Pay calculator, payment &amp; rules</button>
+            ${!s.checkin_at && s.status === 'approved' && !s.withdrawal_requested ? html`
+              <div class="row" style="margin-top: 8px; gap: 8px;">
+                <button class="btn btn-ghost btn-sm" data-substitute="${s.id}">${raw(icons.users || '')} Find Replacement</button>
+                <button class="btn btn-ghost btn-sm btn-danger-text" data-cancel="${s.id}">Can't make it / Withdraw</button>
+              </div>` : ''}
           ` : activeTab === 'prep' ? html`
             <div class="pre-checklist-panel">
               <span class="pre-check-title">Pre-Event Readiness Checklist</span>
@@ -725,6 +705,35 @@ async function shifts(view) {
             ${s.tasks?.length ? html`<div style="margin-top: 12px;">${taskList(s)}</div>` : ''}
           `}
         </div>
+      `,
+    };
+  };
+
+  const openShiftWorkspace = (s, initialTab) => {
+    let activeTab = initialTab || (s.checkin_at && !s.checkout_at ? 'tasks' : 'overview');
+    const m = modal(html`<div id="shift-ws-root"></div>`);
+    const wsReload = async () => { m.close(); await reload(); };
+
+    const renderWs = () => {
+      const ws = renderShiftWorkspaceContent(s, activeTab);
+      mount($('#shift-ws-root', m.el), html`
+        <div class="shift-ws-header">
+          <div class="card-corner-badges" style="margin-bottom:6px;">
+            <span class="job-badge-category">${ws.category}</span>
+            <span class="job-badge-batch">${ws.batches > 1 ? (s.batch_label || `Batch ${s.batch_number || 1}`) : '1 Batch'}</span>
+            ${s.chosen_roles ? html`<span class="tag">${s.chosen_roles}</span>` : ''}
+            ${s.checkin_at ? html`<span class="chip chip-live">On shift</span>` : statusChip('approved')}
+          </div>
+          <h2 style="margin:0 0 6px;">${s.title}</h2>
+          <div class="meta" style="margin:0;gap:4px;">
+            <span class="meta-datetime">${raw(icons.clock)} ${fmtRange(s.start_at, s.end_at)}</span>
+            <span class="call-time-badge">${raw(icons.clock)} Call Time: ${fmtTime(ws.callTime)} (${ws.callMin} mins prior · unpaid)</span>
+            <span>${raw(icons.pin)} ${s.location_name} · <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">Directions</a></span>
+            <span>${raw(icons.cash)} Expected Payout: <b>${money(expectedPay(s))}</b> for the shift</span>
+          </div>
+        </div>
+        ${ws.body}
+        ${activeTab === 'overview' ? html`<div class="shift-action" style="margin-top:12px;">${ws.action}</div>` : ''}
       `);
 
       for (const t of $$('[data-ws-tab]', m.el)) {
@@ -850,6 +859,15 @@ async function shifts(view) {
       : active;
 
     mount(view, html`
+      ${state.liveShift ? html`
+        <a href="#/live" class="live-banner">
+          <span class="live-banner-left">
+            <span class="nav-live-dot"></span>
+            <span><b>${state.liveShift.checkin_at ? 'On shift' : 'Check-in open'}:</b> ${state.liveShift.title}</span>
+          </span>
+          <span class="live-banner-cta">Open Live Shift ${raw(icons.chevronRight)}</span>
+        </a>` : ''}
+
       ${state.profile?.is_frozen ? html`
         <div class="frozen-banner" role="alert">
           <strong>🚨 Account in Frozen Mode</strong>
@@ -1101,6 +1119,55 @@ async function shifts(view) {
         if (s) substituteModal(s, onFullReload);
       };
     }
+  }
+
+  if (liveMode) {
+    const liveObj = all.find((s) => s.status === 'approved' && !s.checkout_at
+      && (s.checkin_at || (new Date(s.start_at).getTime() - opensMs <= now && new Date(s.end_at).getTime() >= now)));
+    if (!liveObj) {
+      await refreshMe();
+      location.replace('#/shifts');
+      return;
+    }
+    let liveTab = liveObj.checkin_at ? 'tasks' : 'overview';
+    const renderLivePage = () => {
+      const ws = renderShiftWorkspaceContent(liveObj, liveTab);
+      mount(view, html`
+        <div class="live-cockpit">
+          <div class="live-cockpit-top">
+            <a href="#/shifts" class="link-btn small" style="display:inline-flex;align-items:center;gap:4px;">${raw(icons.back)} Dashboard</a>
+            <span class="live-status-pill">
+              <span class="nav-live-dot"></span>
+              ${liveObj.checkin_at ? `Checked in ${fmtTime(liveObj.checkin_at)}` : 'Check-in open'}
+            </span>
+          </div>
+
+          <div class="card live-cockpit-card">
+            <div class="card-corner-badges" style="margin-bottom:6px;">
+              <span class="job-badge-category">${ws.category}</span>
+              <span class="job-badge-batch">${ws.batches > 1 ? (liveObj.batch_label || `Batch ${liveObj.batch_number || 1}`) : '1 Batch'}</span>
+              ${liveObj.chosen_roles ? html`<span class="tag">${liveObj.chosen_roles}</span>` : ''}
+            </div>
+            <h1 style="margin:0 0 8px;font-size:1.3rem;">${liveObj.title}</h1>
+            <div class="meta" style="margin:0 0 12px;gap:4px;">
+              <span class="meta-datetime">${raw(icons.clock)} ${fmtRange(liveObj.start_at, liveObj.end_at)}</span>
+              <span class="call-time-badge">${raw(icons.clock)} Call Time: ${fmtTime(ws.callTime)} (${ws.callMin} mins prior · unpaid)</span>
+              <span>${raw(icons.pin)} ${liveObj.location_name} · <a href="https://www.google.com/maps/dir/?api=1&destination=${liveObj.lat},${liveObj.lng}" target="_blank" rel="noopener">Directions</a></span>
+              <span>${raw(icons.cash)} Expected Payout: <b>${money(expectedPay(liveObj))}</b></span>
+            </div>
+            <div class="shift-action">${ws.action}</div>
+          </div>
+
+          ${ws.body}
+        </div>
+      `);
+      for (const t of $$('[data-ws-tab]', view)) {
+        t.onclick = () => { liveTab = t.dataset.wsTab; renderLivePage(); };
+      }
+      bindShiftActions(view, renderLivePage, reload);
+    };
+    renderLivePage();
+    return;
   }
 
   renderDashboard();
