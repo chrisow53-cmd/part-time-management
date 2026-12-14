@@ -420,6 +420,10 @@ async function shifts(view) {
       action = html`<button class="btn btn-ghost btn-block" disabled>Check-in opens ${relTime(new Date(opens).toISOString())}</button>`;
     }
 
+    const doneCount = completedChecklist.filter((x) => checklistDefs.includes(x)).length;
+    const photoDone = (s.tasks || []).filter((t) => t.submission).length;
+    const photoTotal = (s.tasks || []).length;
+
     return html`<div class="card compact-active-card ${s.checkin_at ? 'on-shift' : ''}">
       <div class="card-corner-badges">
         <span class="job-badge-category">${category}</span>
@@ -431,167 +435,308 @@ async function shifts(view) {
         ${s.checkin_at ? html`<span class="chip chip-live">On shift</span>` : statusChip('approved')}
       </div>
 
-      <!-- PIC Quick-Bar -->
-      <div class="pic-quick-bar">
-        <div class="pic-info">
-          <span class="pic-label">Person-in-Charge (PIC)</span>
-          <span class="pic-name">${picName}</span>
-        </div>
-        <div class="pic-actions">
-          ${picPhone ? html`
-            <a href="tel:${picPhone}" class="pic-btn">${raw(icons.phone || '')} Call</a>
-            <a href="https://wa.me/${cleanPhone}" target="_blank" rel="noopener" class="pic-btn pic-btn-wa">WhatsApp</a>` : ''}
-          <a href="#/shifts/chat/${s.event_id}" class="pic-btn">${raw(icons.chat)} Chat</a>
-        </div>
-      </div>
-
-      ${s.whatsapp_group_link ? html`
-        <div style="margin: 8px 0;">
-          <a href="${s.whatsapp_group_link}" target="_blank" rel="noopener" class="whatsapp-group-btn">
-            ${raw(icons.chat)} Join Event WhatsApp Group
-          </a>
-        </div>` : ''}
-
       <div class="meta" style="margin: 0; gap: 4px;">
         <span class="meta-datetime">${raw(icons.clock)} ${fmtRange(s.start_at, s.end_at)}</span>
         <span class="call-time-badge">${raw(icons.clock)} Call Time: ${fmtTime(callTime)} (${callMin} mins prior · unpaid)</span>
-        <span class="unpaid-notice">Call time is required for briefing and attendance; call time is unpaid.</span>
         <span>${raw(icons.pin)} ${s.location_name} · <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">Directions</a></span>
-        <span>${raw(icons.cash)} Expected Payout: <b>${money(expectedPay(s))}</b>&nbsp;for the shift</span>
-        <span class="unpaid-notice">Expected payout is non-prorated. Deductions are strictly applied for rule violations.</span>
-        ${s.outfit_head_to_toe || s.dress_code ? html`<span>${raw(icons.shirt)} ${s.outfit_head_to_toe || s.dress_code}</span>` : ''}
+        <span>${raw(icons.cash)} Expected Payout: <b>${money(expectedPay(s))}</b></span>
+      </div>
+
+      <div class="compact-status-strip">
+        <span class="chip ${s.briefing_checked_in_at ? 'chip-approved' : 'chip-pending'}">${s.briefing_checked_in_at ? '✓ Briefed' : 'Briefing pending'}</span>
+        <span class="chip">Checklist ${doneCount}/${checklistDefs.length}</span>
+        ${photoTotal ? html`<span class="chip">Tasks ${photoDone}/${photoTotal}</span>` : ''}
       </div>
 
       ${s.withdrawal_requested ? html`
         <div class="callout callout-warn">
-          <strong>⚠️ Late Withdrawal Requested (&lt;24h):</strong> Awaiting organiser response. Reason: "${s.withdrawal_reason || 'Emergency'}"
+          <strong>⚠️ Late Withdrawal Requested (&lt;24h):</strong> Awaiting organiser response.
         </div>` : ''}
 
       ${s.replacement_status ? html`
         <div class="replacement-box">
-          <strong>Substitute Transfer:</strong> ${s.replacement_worker_name || 'Nominee'}
+          <strong>Substitute:</strong> ${s.replacement_worker_name || 'Nominee'}
           <span class="chip ${s.replacement_status === 'approved' ? 'chip-approved' : s.replacement_status === 'rejected' ? 'chip-rejected' : 'chip-pending'}">
-            ${s.replacement_status === 'pending' ? 'Pending Organiser Approval' : s.replacement_status}
+            ${s.replacement_status === 'pending' ? 'Pending Approval' : s.replacement_status}
           </span>
         </div>` : ''}
 
-      <!-- Mandatory Briefing Attendance -->
-      ${s.briefing_checked_in_at ? html`
-        <div class="briefing-box">
-          <div class="briefing-meta">
-            <span class="briefing-tag" style="color: #10b981;">✓ Briefing Verified</span>
-            <span class="small">Checked in for briefing at ${fmtTime(s.briefing_checked_in_at)}</span>
-          </div>
-          <span class="briefing-done-badge">✓ Briefed</span>
-        </div>` : html`
-        <div class="briefing-box">
-          <div class="briefing-meta">
-            <span class="briefing-tag">⚠️ Mandatory Briefing</span>
-            <span class="small">Arrive by Call Time to join briefing. Organisers may kick unbriefed crew.</span>
-          </div>
-          <button type="button" class="btn btn-warning btn-sm" data-join-briefing="${s.id}">Join Briefing Now</button>
-        </div>`}
-
-      <!-- Pre-Event Interactive Checklist -->
-      <div class="pre-checklist-panel">
-        <span class="pre-check-title">Pre-Event Readiness Checklist</span>
-        <div class="pre-check-grid">
-          <label class="pre-check-opt">
-            <input type="checkbox" data-pre-check="attire" data-shift-id="${s.id}" ${preCheck.attire ? 'checked' : ''}>
-            <span>Black attire ready</span>
-          </label>
-          <label class="pre-check-opt">
-            <input type="checkbox" data-pre-check="ic" data-shift-id="${s.id}" ${preCheck.ic ? 'checked' : ''}>
-            <span>Physical IC ready</span>
-          </label>
-          <label class="pre-check-opt">
-            <input type="checkbox" data-pre-check="jd" data-shift-id="${s.id}" ${preCheck.jd ? 'checked' : ''}>
-            <span>Clear on JD &amp; duties</span>
-          </label>
-          <label class="pre-check-opt">
-            <input type="checkbox" data-pre-check="arrival" data-shift-id="${s.id}" ${preCheck.arrival ? 'checked' : ''}>
-            <span>Arrived near site</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- Chronological Event Rundown -->
-      <div class="rundown-timeline">
-        <div class="rundown-head">${raw(icons.clock)} Event Rundown</div>
-        <div class="rundown-list">
-          ${rundownList.map((item, idx) => {
-            const isActive = s.checkin_at && idx === activeRundownIdx;
-            return html`
-              <div class="rundown-block ${isActive ? 'is-active' : ''}">
-                <span class="rundown-time">${item.time}</span>
-                <div class="rundown-text">
-                  <b>${item.title}</b>
-                  ${item.desc ? html`<small>${item.desc}</small>` : ''}
-                </div>
-                ${isActive ? html`<span class="rundown-active-pill">NOW</span>` : ''}
-              </div>`;
-          })}
-        </div>
-      </div>
-
-      <!-- Tap-to-Complete Checklist Items -->
-      <div class="tap-checklist-box">
-        <div class="tap-checklist-head">
-          <h4 style="margin:0;font-size:.88rem;font-weight:700;">Shift Tasks Checklist</h4>
-          <small class="muted">${(shiftLiveActive || s.checkout_at) ? `${completedChecklist.length}/${checklistDefs.length} done (${checkPct}%)` : 'After check-in'}</small>
-        </div>
-        ${(shiftLiveActive || s.checkout_at) ? html`
-          <div class="checklist-progress-bar">
-            <div class="checklist-progress-fill" style="width:${checkPct}%;"></div>
-          </div>
-        ` : html`
-          <p class="small muted" style="margin:6px 0 4px;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
-        `}
-        <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;${!shiftLiveActive && !s.checkout_at ? 'opacity:0.55;pointer-events:none;' : ''}">
-          ${checklistDefs.map((taskStr, idx) => {
-            const isChecked = completedChecklist.includes(taskStr);
-            return html`
-              <label class="tap-check-row">
-                <input type="checkbox" data-shift-check="${idx}" data-shift-id="${s.id}" data-item-text="${taskStr}" ${isChecked ? 'checked' : ''} ${!shiftLiveActive ? 'disabled' : ''}>
-                <span>${taskStr}</span>
-              </label>`;
-          })}
-        </div>
-      </div>
-
-      <!-- Live Quantity Reporting Widget -->
-      <div class="quantity-box">
-        <div class="quantity-head">
-          <h4>Live Quantity Tallies</h4>
-          ${shiftLiveActive
-            ? html`<button type="button" class="btn btn-ghost btn-sm" data-log-quantity="${s.id}">+ Log Count</button>`
-            : html`<small class="muted">${s.checkout_at ? 'Final' : 'After check-in'}</small>`}
-        </div>
-        ${(!shiftLiveActive && !s.checkout_at) ? html`
-          <p class="small muted" style="margin:6px 0 4px;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
-        ` : ''}
-        <div class="quantity-tally-list" style="${!shiftLiveActive && !s.checkout_at ? 'opacity:0.55;' : ''}">
-          ${quantityTargets.map((qName) => {
-            const val = myQtys[qName] || 0;
-            return html`
-              <div class="quantity-tally-chip">
-                <span>${qName}:</span>
-                <b>${val}</b>
-              </div>`;
-          })}
-        </div>
-      </div>
-
-      <button class="link-btn small" data-terms="${s.id}">Pay calculator, payment &amp; rules</button>
-      ${s.tasks?.length ? taskList(s) : ''}
-      <div class="shift-action">${action}
-        ${!s.checkin_at && s.status === 'approved' && !s.withdrawal_requested ? html`
-          <div class="row" style="margin-top: 4px; gap: 8px;">
-            <button class="btn btn-ghost btn-sm" data-substitute="${s.id}">${raw(icons.users || '')} Find Replacement</button>
-            <button class="btn btn-ghost btn-sm btn-danger-text" data-cancel="${s.id}">Can't make it / Withdraw</button>
-          </div>` : ''}
+      <div class="shift-action" style="margin-top: 6px; display: flex; flex-direction: column; gap: 8px;">
+        ${action}
+        <button type="button" class="btn btn-ghost btn-block" data-open-shift="${s.id}">
+          Shift Details, PIC &amp; Tasks ${raw(icons.chevronRight)}
+        </button>
       </div>
     </div>`;
+  };
+
+  const openShiftWorkspace = (s, initialTab) => {
+    const opens = new Date(s.start_at).getTime() - opensMs;
+    const callMin = s.call_time_min || 30;
+    const callTime = new Date(new Date(s.start_at).getTime() - callMin * 6e4);
+    const category = s.category || 'Event';
+    const batches = s.batches || 1;
+    const picName = s.pic_name || s.organiser || 'Event Lead';
+    const picPhone = s.pic_phone || '';
+    const cleanPhone = picPhone.replace(/\D/g, '');
+    let activeTab = initialTab || (s.checkin_at && !s.checkout_at ? 'tasks' : 'overview');
+
+    const m = modal(html`<div id="shift-ws-root"></div>`);
+    const wsReload = async () => { m.close(); await reload(); };
+
+    const renderWs = () => {
+      let preCheck = {};
+      try { preCheck = typeof s.pre_checklist === 'string' ? JSON.parse(s.pre_checklist || '{}') : (s.pre_checklist || {}); } catch { preCheck = {}; }
+
+      let rundownList = [];
+      try { rundownList = typeof s.rundown === 'string' ? JSON.parse(s.rundown || '[]') : (s.rundown || []); } catch { rundownList = []; }
+      if (!rundownList.length) {
+        rundownList = [
+          { time: fmtTime(callTime), title: 'Briefing & Roll Call', desc: 'Meet PIC and receive materials' },
+          { time: fmtTime(s.start_at), title: 'Shift Commencement', desc: 'Stationed at assigned post' },
+          { time: fmtTime(s.end_at), title: 'Shift Wrap-up & Checkout', desc: 'Handover & daily tally check' },
+        ];
+      }
+      const curTimeMinutes = new Date().getHours() * 60 + new Date().getMinutes();
+      const parseTimeMin = (str) => {
+        const match = (str || '').match(/(\d+):(\d+)\s*(AM|PM)?/i);
+        if (!match) return 0;
+        let h = parseInt(match[1], 10);
+        const mins = parseInt(match[2], 10);
+        const meridiem = match[3]?.toUpperCase();
+        if (meridiem === 'PM' && h < 12) h += 12;
+        if (meridiem === 'AM' && h === 12) h = 0;
+        return h * 60 + mins;
+      };
+      let activeRundownIdx = -1;
+      if (s.checkin_at) {
+        for (let i = 0; i < rundownList.length; i++) {
+          const curBlockMin = parseTimeMin(rundownList[i].time);
+          const nextBlockMin = i + 1 < rundownList.length ? parseTimeMin(rundownList[i + 1].time) : 24 * 60;
+          if (curTimeMinutes >= curBlockMin && curTimeMinutes < nextBlockMin) {
+            activeRundownIdx = i;
+            break;
+          }
+        }
+        if (activeRundownIdx === -1) activeRundownIdx = 0;
+      }
+
+      let checklistDefs = [];
+      try { checklistDefs = typeof s.checklists === 'string' ? JSON.parse(s.checklists || '[]') : (s.checklists || []); } catch { checklistDefs = []; }
+      if (!checklistDefs.length) checklistDefs = ['Verify uniform & IC badge', 'Setup booth & materials', 'Execute assigned tasks', 'Handover to PIC & area cleanup'];
+
+      let completedChecklist = [];
+      try { completedChecklist = typeof s.checklist_items === 'string' ? JSON.parse(s.checklist_items || '[]') : (s.checklist_items || []); } catch { completedChecklist = []; }
+      const checkPct = checklistDefs.length ? Math.round((completedChecklist.filter((x) => checklistDefs.includes(x)).length / checklistDefs.length) * 100) : 0;
+
+      let quantityTargets = [];
+      try { quantityTargets = typeof s.quantity_targets === 'string' ? JSON.parse(s.quantity_targets || '[]') : (s.quantity_targets || []); } catch { quantityTargets = []; }
+      if (!quantityTargets.length) quantityTargets = ['Flyers Distributed', 'Samples Given', 'Customer Inquiries'];
+      quantityTargets = quantityTargets.map((q) => (typeof q === 'string' ? q : (q?.label || q?.name || q?.title || 'Item')));
+      const myQtys = s.my_quantities || {};
+      const shiftLiveActive = Boolean(s.checkin_at && !s.checkout_at);
+      const lockHint = s.checkout_at
+        ? 'Shift completed — read-only'
+        : (now >= opens ? 'Check in first to unlock' : `Unlocks after Check-In (${relTime(new Date(opens).toISOString())})`);
+
+      let action;
+      if (s.checkin_at) {
+        action = html`<button class="btn btn-primary btn-lg btn-block" data-out="${s.id}">${raw(icons.camera)} Check out</button>`;
+      } else if (now >= opens) {
+        action = html`<button class="btn btn-primary btn-lg btn-block" data-in="${s.id}">${raw(icons.camera)} Check in</button>`;
+      } else {
+        action = html`<button class="btn btn-ghost btn-block" disabled>Check-in opens ${relTime(new Date(opens).toISOString())}</button>`;
+      }
+
+      mount($('#shift-ws-root', m.el), html`
+        <div class="shift-ws-header">
+          <div class="card-corner-badges" style="margin-bottom:6px;">
+            <span class="job-badge-category">${category}</span>
+            <span class="job-badge-batch">${batches > 1 ? (s.batch_label || `Batch ${s.batch_number || 1}`) : '1 Batch'}</span>
+            ${s.chosen_roles ? html`<span class="tag">${s.chosen_roles}</span>` : ''}
+            ${s.checkin_at ? html`<span class="chip chip-live">On shift</span>` : statusChip('approved')}
+          </div>
+          <h2 style="margin:0 0 6px;">${s.title}</h2>
+          <div class="meta" style="margin:0;gap:4px;">
+            <span class="meta-datetime">${raw(icons.clock)} ${fmtRange(s.start_at, s.end_at)}</span>
+            <span class="call-time-badge">${raw(icons.clock)} Call Time: ${fmtTime(callTime)} (${callMin} mins prior · unpaid)</span>
+            <span>${raw(icons.pin)} ${s.location_name} · <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">Directions</a></span>
+            <span>${raw(icons.cash)} Expected Payout: <b>${money(expectedPay(s))}</b> for the shift</span>
+          </div>
+        </div>
+
+        <div class="shift-ws-tabs" role="tablist">
+          <button type="button" class="shift-ws-tab ${activeTab === 'overview' ? 'is-active' : ''}" data-ws-tab="overview">Overview</button>
+          <button type="button" class="shift-ws-tab ${activeTab === 'prep' ? 'is-active' : ''}" data-ws-tab="prep">Schedule &amp; Prep</button>
+          <button type="button" class="shift-ws-tab ${activeTab === 'tasks' ? 'is-active' : ''}" data-ws-tab="tasks">Tasks &amp; Counts</button>
+        </div>
+
+        <div class="shift-ws-body">
+          ${activeTab === 'overview' ? html`
+            <div class="pic-quick-bar">
+              <div class="pic-info">
+                <span class="pic-label">Person-in-Charge (PIC)</span>
+                <span class="pic-name">${picName}</span>
+              </div>
+              <div class="pic-actions">
+                ${picPhone ? html`
+                  <a href="tel:${picPhone}" class="pic-btn">${raw(icons.phone || '')} Call</a>
+                  <a href="https://wa.me/${cleanPhone}" target="_blank" rel="noopener" class="pic-btn pic-btn-wa">WhatsApp</a>` : ''}
+                <a href="#/shifts/chat/${s.event_id}" class="pic-btn" data-ws-close>${raw(icons.chat)} Chat</a>
+              </div>
+            </div>
+
+            ${s.whatsapp_group_link ? html`
+              <div style="margin: 10px 0;">
+                <a href="${s.whatsapp_group_link}" target="_blank" rel="noopener" class="whatsapp-group-btn">
+                  ${raw(icons.chat)} Join Event WhatsApp Group
+                </a>
+              </div>` : ''}
+
+            ${s.briefing_checked_in_at ? html`
+              <div class="briefing-box">
+                <div class="briefing-meta">
+                  <span class="briefing-tag" style="color: #10b981;">✓ Briefing Verified</span>
+                  <span class="small">Checked in for briefing at ${fmtTime(s.briefing_checked_in_at)}</span>
+                </div>
+                <span class="briefing-done-badge">✓ Briefed</span>
+              </div>` : html`
+              <div class="briefing-box">
+                <div class="briefing-meta">
+                  <span class="briefing-tag">⚠️ Mandatory Briefing</span>
+                  <span class="small">Arrive by Call Time to join briefing. Organisers may kick unbriefed crew.</span>
+                </div>
+                <button type="button" class="btn btn-warning btn-sm" data-join-briefing="${s.id}">Join Briefing Now</button>
+              </div>`}
+
+            <div class="meta" style="margin: 10px 0; gap: 4px;">
+              ${s.outfit_head_to_toe || s.dress_code ? html`<span>${raw(icons.shirt)} <b>Outfit:</b> ${s.outfit_head_to_toe || s.dress_code}</span>` : ''}
+              <span class="unpaid-notice">Call time is unpaid and required for briefing. Expected payout is non-prorated; deductions apply for rule violations.</span>
+            </div>
+
+            ${s.withdrawal_requested ? html`
+              <div class="callout callout-warn">
+                <strong>⚠️ Late Withdrawal Requested (&lt;24h):</strong> Awaiting organiser response. Reason: "${s.withdrawal_reason || 'Emergency'}"
+              </div>` : ''}
+
+            ${s.replacement_status ? html`
+              <div class="replacement-box">
+                <strong>Substitute Transfer:</strong> ${s.replacement_worker_name || 'Nominee'}
+                <span class="chip ${s.replacement_status === 'approved' ? 'chip-approved' : s.replacement_status === 'rejected' ? 'chip-rejected' : 'chip-pending'}">
+                  ${s.replacement_status === 'pending' ? 'Pending Organiser Approval' : s.replacement_status}
+                </span>
+              </div>` : ''}
+
+            <button class="link-btn small" data-terms="${s.id}" style="margin: 8px 0;">Pay calculator, payment &amp; rules</button>
+            <div class="shift-action">${action}
+              ${!s.checkin_at && s.status === 'approved' && !s.withdrawal_requested ? html`
+                <div class="row" style="margin-top: 8px; gap: 8px;">
+                  <button class="btn btn-ghost btn-sm" data-substitute="${s.id}">${raw(icons.users || '')} Find Replacement</button>
+                  <button class="btn btn-ghost btn-sm btn-danger-text" data-cancel="${s.id}">Can't make it / Withdraw</button>
+                </div>` : ''}
+            </div>
+          ` : activeTab === 'prep' ? html`
+            <div class="pre-checklist-panel">
+              <span class="pre-check-title">Pre-Event Readiness Checklist</span>
+              <div class="pre-check-grid">
+                <label class="pre-check-opt">
+                  <input type="checkbox" data-pre-check="attire" data-shift-id="${s.id}" ${preCheck.attire ? 'checked' : ''}>
+                  <span>Black attire ready</span>
+                </label>
+                <label class="pre-check-opt">
+                  <input type="checkbox" data-pre-check="ic" data-shift-id="${s.id}" ${preCheck.ic ? 'checked' : ''}>
+                  <span>Physical IC ready</span>
+                </label>
+                <label class="pre-check-opt">
+                  <input type="checkbox" data-pre-check="jd" data-shift-id="${s.id}" ${preCheck.jd ? 'checked' : ''}>
+                  <span>Clear on JD &amp; duties</span>
+                </label>
+                <label class="pre-check-opt">
+                  <input type="checkbox" data-pre-check="arrival" data-shift-id="${s.id}" ${preCheck.arrival ? 'checked' : ''}>
+                  <span>Arrived near site</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="rundown-timeline" style="margin-top: 12px;">
+              <div class="rundown-head">${raw(icons.clock)} Event Rundown</div>
+              <div class="rundown-list">
+                ${rundownList.map((item, idx) => {
+                  const isActive = s.checkin_at && idx === activeRundownIdx;
+                  return html`
+                    <div class="rundown-block ${isActive ? 'is-active' : ''}">
+                      <span class="rundown-time">${item.time}</span>
+                      <div class="rundown-text">
+                        <b>${item.title}</b>
+                        ${item.desc ? html`<small>${item.desc}</small>` : ''}
+                      </div>
+                      ${isActive ? html`<span class="rundown-active-pill">NOW</span>` : ''}
+                    </div>`;
+                })}
+              </div>
+            </div>
+          ` : html`
+            <div class="tap-checklist-box">
+              <div class="tap-checklist-head">
+                <h4 style="margin:0;font-size:.88rem;font-weight:700;">Shift Tasks Checklist</h4>
+                <small class="muted">${(shiftLiveActive || s.checkout_at) ? `${completedChecklist.length}/${checklistDefs.length} done (${checkPct}%)` : 'After check-in'}</small>
+              </div>
+              ${(shiftLiveActive || s.checkout_at) ? html`
+                <div class="checklist-progress-bar">
+                  <div class="checklist-progress-fill" style="width:${checkPct}%;"></div>
+                </div>
+              ` : html`
+                <p class="small muted" style="margin:6px 0 4px;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
+              `}
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;${!shiftLiveActive && !s.checkout_at ? 'opacity:0.55;pointer-events:none;' : ''}">
+                ${checklistDefs.map((taskStr, idx) => {
+                  const isChecked = completedChecklist.includes(taskStr);
+                  return html`
+                    <label class="tap-check-row">
+                      <input type="checkbox" data-shift-check="${idx}" data-shift-id="${s.id}" data-item-text="${taskStr}" ${isChecked ? 'checked' : ''} ${!shiftLiveActive ? 'disabled' : ''}>
+                      <span>${taskStr}</span>
+                    </label>`;
+                })}
+              </div>
+            </div>
+
+            <div class="quantity-box" style="margin-top: 12px;">
+              <div class="quantity-head">
+                <h4>Live Quantity Tallies</h4>
+                ${shiftLiveActive
+                  ? html`<button type="button" class="btn btn-ghost btn-sm" data-log-quantity="${s.id}">+ Log Count</button>`
+                  : html`<small class="muted">${s.checkout_at ? 'Final' : 'After check-in'}</small>`}
+              </div>
+              ${(!shiftLiveActive && !s.checkout_at) ? html`
+                <p class="small muted" style="margin:6px 0 4px;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
+              ` : ''}
+              <div class="quantity-tally-list" style="${!shiftLiveActive && !s.checkout_at ? 'opacity:0.55;' : ''}">
+                ${quantityTargets.map((qName) => {
+                  const val = myQtys[qName] || 0;
+                  return html`
+                    <div class="quantity-tally-chip">
+                      <span>${qName}:</span>
+                      <b>${val}</b>
+                    </div>`;
+                })}
+              </div>
+            </div>
+
+            ${s.tasks?.length ? html`<div style="margin-top: 12px;">${taskList(s)}</div>` : ''}
+          `}
+        </div>
+      `);
+
+      for (const t of $$('[data-ws-tab]', m.el)) {
+        t.onclick = () => { activeTab = t.dataset.wsTab; renderWs(); };
+      }
+      for (const a of $$('[data-ws-close]', m.el)) {
+        a.onclick = () => m.close();
+      }
+      bindShiftActions(m.el, renderWs, wsReload);
+    };
+
+    renderWs();
   };
 
   const taskList = (s) => {
@@ -847,7 +992,23 @@ async function shifts(view) {
       renderDashboard();
     };
 
-    for (const b of $$('[data-terms]', view)) {
+    for (const b of $$('[data-open-shift]', view)) {
+      b.onclick = () => {
+        const s = all.find((x) => x.id === Number(b.dataset.openShift));
+        if (s) openShiftWorkspace(s);
+      };
+    }
+    for (const row of $$('[data-hist-modal]', view)) {
+      row.onclick = () => {
+        const s = all.find((x) => x.id === Number(row.dataset.histModal));
+        if (s) postEventModal(s);
+      };
+    }
+    bindShiftActions(view, renderDashboard, reload);
+  };
+
+  function bindShiftActions(rootEl, onLocalRefresh, onFullReload) {
+    for (const b of $$('[data-terms]', rootEl)) {
       b.onclick = () => {
         const s = all.find((x) => x.id === Number(b.dataset.terms));
         const m = modal(html`<h2>${s.title}</h2><h3 class="terms-title">What you'll earn</h3>${payEstimate(s)}
@@ -855,30 +1016,30 @@ async function shifts(view) {
         bindPayEstimate(m.el, s);
       };
     }
-    for (const b of $$('[data-task]', view)) {
+    for (const b of $$('[data-task]', rootEl)) {
       b.onclick = () => {
         const [sid, tid] = b.dataset.task.split(':').map(Number);
         const s = all.find((x) => x.id === sid);
-        taskFlow(s, s.tasks.find((t) => t.id === tid), reload);
+        taskFlow(s, s.tasks.find((t) => t.id === tid), onFullReload);
       };
     }
-    for (const a of $$('[data-drive-task]', view)) {
+    for (const a of $$('[data-drive-task]', rootEl)) {
       a.onclick = () => {
         const [sid, tid] = a.dataset.driveTask.split(':').map(Number);
         api(`/api/applications/${sid}/tasks/${tid}`, { method: 'POST', body: { note: 'Opened Google Drive link' } })
-          .then(() => reload())
+          .then(() => onFullReload())
           .catch(() => {});
       };
     }
-    for (const b of $$('[data-join-briefing]', view)) {
+    for (const b of $$('[data-join-briefing]', rootEl)) {
       b.onclick = () => busy(b, async () => {
         const sid = Number(b.dataset.joinBriefing);
         const res = await api(`/api/applications/${sid}/briefing`, { method: 'POST' });
         toast(res.message || 'Briefing attendance verified!');
-        reload();
+        onFullReload();
       });
     }
-    for (const cb of $$('[data-pre-check]', view)) {
+    for (const cb of $$('[data-pre-check]', rootEl)) {
       cb.onchange = async () => {
         const sid = Number(cb.dataset.shiftId);
         const s = all.find((x) => x.id === sid);
@@ -891,7 +1052,7 @@ async function shifts(view) {
         toast('Pre-event readiness saved');
       };
     }
-    for (const cb of $$('[data-shift-check]', view)) {
+    for (const cb of $$('[data-shift-check]', rootEl)) {
       cb.onchange = async () => {
         const sid = Number(cb.dataset.shiftId);
         const s = all.find((x) => x.id === sid);
@@ -906,47 +1067,41 @@ async function shifts(view) {
         }
         s.checklist_items = items;
         await api(`/api/applications/${sid}/checklist`, { method: 'POST', body: { checklist_items: items } });
-        renderDashboard();
+        onLocalRefresh();
       };
     }
-    for (const b of $$('[data-log-quantity]', view)) {
+    for (const b of $$('[data-log-quantity]', rootEl)) {
       b.onclick = () => {
         const s = all.find((x) => x.id === Number(b.dataset.logQuantity));
-        if (s) quantityReportModal(s, reload);
+        if (s) quantityReportModal(s, onFullReload);
       };
     }
-    for (const b of $$('[data-in]', view)) b.onclick = () => proofFlow(all.find((s) => s.id === Number(b.dataset.in)), 'checkin', reload);
-    for (const b of $$('[data-out]', view)) {
+    for (const b of $$('[data-in]', rootEl)) b.onclick = () => proofFlow(all.find((s) => s.id === Number(b.dataset.in)), 'checkin', onFullReload);
+    for (const b of $$('[data-out]', rootEl)) {
       b.onclick = () => {
         const s = all.find((x) => x.id === Number(b.dataset.out));
         if (!s) return;
         const shiftEnd = new Date(s.end_at).getTime();
         if (Date.now() < shiftEnd) {
-          earlyCheckoutConfirm(s, (reason) => proofFlow(s, 'checkout', reload, reason));
+          earlyCheckoutConfirm(s, (reason) => proofFlow(s, 'checkout', onFullReload, reason));
         } else {
-          proofFlow(s, 'checkout', reload);
+          proofFlow(s, 'checkout', onFullReload);
         }
       };
     }
-    for (const b of $$('[data-cancel]', view)) {
+    for (const b of $$('[data-cancel]', rootEl)) {
       b.onclick = () => {
         const s = all.find((x) => x.id === Number(b.dataset.cancel));
-        if (s) handleShiftWithdrawal(s, reload);
+        if (s) handleShiftWithdrawal(s, onFullReload);
       };
     }
-    for (const b of $$('[data-substitute]', view)) {
+    for (const b of $$('[data-substitute]', rootEl)) {
       b.onclick = () => {
         const s = all.find((x) => x.id === Number(b.dataset.substitute));
-        if (s) substituteModal(s, reload);
+        if (s) substituteModal(s, onFullReload);
       };
     }
-    for (const row of $$('[data-hist-modal]', view)) {
-      row.onclick = () => {
-        const s = all.find((x) => x.id === Number(row.dataset.histModal));
-        if (s) postEventModal(s);
-      };
-    }
-  };
+  }
 
   renderDashboard();
 }

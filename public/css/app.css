@@ -2259,3 +2259,52 @@ select.input-locked {
   gap: 6px;
   align-items: center;
 }
+
+/* ---------- Compact Shift Card & Tabbed Shift Workspace ---------- */
+.compact-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.shift-ws-header {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.shift-ws-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 12px 0;
+  padding: 4px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.shift-ws-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 8px 6px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.shift-ws-tab.is-active {
+  background: var(--brand);
+  color: #fff;
+}
+
+.shift-ws-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
