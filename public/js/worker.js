@@ -1874,17 +1874,17 @@ async function profile(view) {
 
           <div class="field-row">
             <label class="field" style="flex:1;">
-              <span class="label">Certificate / Qualification Name *</span>
+              <span class="label">Certificate / Qualification Name <small class="muted">(optional)</small></span>
               <input type="text" id="new-cert-name" placeholder="e.g. Typhoid Vaccination Certificate">
             </label>
             <label class="field" style="flex:1;">
-              <span class="label">Ability / Skill Unlocked *</span>
+              <span class="label">Ability / Skill Unlocked <small class="muted">(optional)</small></span>
               <input type="text" id="new-cert-ability" placeholder="e.g. F&amp;B sampling and food preparation">
             </label>
           </div>
 
           <div style="margin: 10px 0;">
-            <span class="label">Upload Certificate Document / Photo *</span>
+            <span class="label">Upload Certificate Document / Photo <small class="muted">(optional)</small></span>
             <div style="display:flex;align-items:center;gap:12px;margin-top:6px;">
               <label class="btn btn-ghost btn-sm" style="cursor:pointer;">
                 <input type="file" id="new-cert-file" accept="image/*,application/pdf" hidden>
@@ -1896,7 +1896,7 @@ async function profile(view) {
           </div>
 
           <button type="button" class="btn btn-primary btn-sm" id="btn-save-cert" style="margin-top:8px;">
-            ${raw(icons.plus)} Add Certificate with Ability
+            ${raw(icons.plus)} Add Certificate / Ability
           </button>
         </div>
 
@@ -2068,7 +2068,7 @@ async function profile(view) {
     b.onclick = () => {
       $('#new-cert-name').value = b.dataset.certPresetName;
       $('#new-cert-ability').value = b.dataset.certPresetAbility;
-      $('#new-cert-file').click();
+      toast('Preset filled — upload a photo (optional) or click Add.');
     };
   }
 
@@ -2094,14 +2094,12 @@ async function profile(view) {
   $('#btn-save-cert').onclick = () => {
     const name = $('#new-cert-name').value.trim();
     const ability = $('#new-cert-ability').value.trim();
-    if (!name) return toast('Please enter the certificate name.', 'error');
-    if (!ability) return toast('Please specify what ability or skill this certificate unlocks.', 'error');
-    if (!newCertPhoto) return toast('Please upload a photo or document of your certificate.', 'error');
+    if (!name) return toast('Please enter a certificate or qualification name.', 'error');
 
     certsList.push({
       name,
-      ability,
-      cert_photo: newCertPhoto,
+      ability: ability || '',
+      cert_photo: newCertPhoto || null,
       updated_at: new Date().toISOString(),
     });
     renderCertsList();
@@ -2112,7 +2110,7 @@ async function profile(view) {
     $('#new-cert-filename').textContent = 'No file chosen';
     mount($('#new-cert-preview-box'), '');
     newCertPhoto = null;
-    toast(`Added "${name}" with ability "${ability}"`);
+    toast(`Added "${name}"`);
   };
 
   bindKycInput('body-back-in', 'body-back-drop', (d) => { bodyBackData = d; });
@@ -2150,6 +2148,15 @@ async function profile(view) {
 
   $('#pf').onsubmit = (ev) => {
     ev.preventDefault();
+    const pendingCertName = $('#new-cert-name')?.value?.trim();
+    if (pendingCertName && !certsList.some((c) => c.name === pendingCertName)) {
+      certsList.push({
+        name: pendingCertName,
+        ability: $('#new-cert-ability')?.value?.trim() || '',
+        cert_photo: newCertPhoto || null,
+        updated_at: new Date().toISOString(),
+      });
+    }
     const fd = new FormData(ev.target);
     const body = Object.fromEntries(fd);
     body.certificates = certsList;
