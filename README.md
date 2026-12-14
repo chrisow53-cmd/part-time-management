@@ -1,4 +1,4 @@
-# ShiftCrew — part-timer management
+# CarchCrew — part-timer management
 
 One website, two kinds of users:
 

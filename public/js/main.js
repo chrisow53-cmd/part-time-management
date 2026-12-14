@@ -41,7 +41,7 @@ function shell() {
     <header class="topbar">
       <a class="brand" href="${role === 'worker' ? '#/shifts' : '#/events'}">
         <img src="/logo.png" class="brand-logo" alt="">
-        <span>ShiftCrew</span>
+        <span>CarchCrew</span>
       </a>
       <nav class="nav nav-top">${navItems.map((n) => html`<a href="${n.href}" data-nav="${n.href}">${n.live ? html`<span class="nav-live-dot"></span>` : ''}${n.label}</a>`)}</nav>
       <div class="who">${who}

@@ -819,7 +819,7 @@ app.post('/api/applications/:id/substitute', need('worker'), route(async (req) =
     WHERE (u.email = ? COLLATE NOCASE OR u.name = ?) AND u.role = 'worker'`,
     emailOrName, emailOrName);
 
-  if (!candidate) fail(404, 'Crew member not found. Please ensure they are registered on ShiftCrew.');
+  if (!candidate) fail(404, 'Crew member not found. Please ensure they are registered on CarchCrew.');
   if (candidate.id === req.user.id) fail(400, 'You cannot nominate yourself as a replacement.');
   if (candidate.is_frozen) fail(400, `${candidate.name}’s account is currently in Frozen Mode.`);
 
@@ -1825,7 +1825,7 @@ app.get('/api/admin/events/:id/export/payouts.xls', need('admin'), async (req, r
 
     const xml = generateExcelXml(event, crewWithEarnings);
     res.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="ShiftCrew_Payouts_Event_${event.id}.xls"`);
+    res.setHeader('Content-Disposition', `attachment; filename="CarchCrew_Payouts_Event_${event.id}.xls"`);
     res.send(xml);
   } catch (err) {
     next(err);
@@ -2038,7 +2038,7 @@ app.get('/api/admin/unpaid-payouts/export.xls', need('admin'), async (req, res, 
 </Workbook>`;
 
     res.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="ShiftCrew_Unpaid_Payouts.xls"');
+    res.setHeader('Content-Disposition', 'attachment; filename="CarchCrew_Unpaid_Payouts.xls"');
     res.send(xml);
   } catch (err) {
     next(err);
@@ -2127,7 +2127,7 @@ app.get('/api/admin/events/:id/export/audit.csv', need('admin'), async (req, res
     }
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="ShiftCrew_Audit_Event_${event.id}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="CarchCrew_Audit_Event_${event.id}.csv"`);
     res.send(lines.join('\r\n'));
   } catch (err) {
     next(err);
@@ -2178,7 +2178,7 @@ app.post('/api/admin/events/:id/telegram/broadcast', need('admin'), route(async 
   if (!message) fail(400, 'Please enter a message to broadcast.');
 
   const res = await sendTelegramMessage(chatId, `
-📢 <b>ShiftCrew Announcement: ${event.title}</b>
+📢 <b>CarchCrew Announcement: ${event.title}</b>
 
 ${message}
 
