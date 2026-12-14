@@ -1907,26 +1907,21 @@ async function profile(view) {
           <p>Your bank account holder name must strictly match your registered IC full name (<b id="ic-name-preview">${state.user.name}</b>). Third-party transfers or mismatched names will be rejected by compliance.</p>
         </div>
         <div class="field-row">
-          <label class="field"><span class="label">Payment method <span class="badge-locked">🔒 Locked</span></span>
-            <input name="pay_method" class="input-locked" readonly disabled value="Bank transfer" title="Only Bank transfer is supported.">
-          </label>
-          <label class="field" data-bank-only><span class="label">Bank *</span>
+          <label class="field"><span class="label">Bank *</span>
             <select name="bank_name" required>
               <option value="">Choose bank</option>
               ${state.meta.banks.map((x) => html`<option ${p.bank_name === x ? 'selected' : ''}>${x}</option>`)}
             </select>
           </label>
-        </div>
-        <div class="field-row">
           <label class="field"><span class="label" id="acct-label">Account number *</span>
             <input name="bank_account_no" inputmode="numeric" autocomplete="off" maxlength="40" required placeholder="e.g. 1234567890" value="${p.bank_account_no || ''}">
           </label>
-          <label class="field">
-            <span class="label">Name on the account <span class="badge-locked">🔒 (Locked to IC Name)</span></span>
-            <input name="bank_account_name" class="input-locked" readonly disabled maxlength="100" value="${state.user.name}" title="Locked to your registered IC name (${state.user.name}) and cannot be edited.">
-            <span class="hint">Locked to registered IC name (<b id="ic-name-hint">${state.user.name}</b>). Third-party accounts are rejected.</span>
-          </label>
         </div>
+        <label class="field">
+          <span class="label">Name on the account <span class="badge-locked">🔒 (Locked to IC Name)</span></span>
+          <input name="bank_account_name" class="input-locked" readonly disabled maxlength="100" value="${state.user.name}" title="Locked to your registered IC name (${state.user.name}) and cannot be edited.">
+          <span class="hint">Locked to registered IC name (<b id="ic-name-hint">${state.user.name}</b>). Third-party accounts are rejected.</span>
+        </label>
       </section>
 
       <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit">${first ? 'Complete KYC & Save Profile' : 'Save Changes'}</button></div>
