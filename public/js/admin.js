@@ -28,6 +28,7 @@ export async function route(path, view) {
 async function payoutsPage(view) {
   let eventFilter = '';
   let query = '';
+  const selectedIds = new Set();
 
   const data = await api('/api/admin/unpaid-payouts');
   const allItems = data.items || [];
@@ -44,8 +45,17 @@ async function payoutsPage(view) {
       return true;
     });
 
+    const filteredIds = new Set(filtered.map((x) => x.application_id));
+    for (const id of [...selectedIds]) {
+      if (!filteredIds.has(id)) selectedIds.delete(id);
+    }
+
     const totalOutstanding = filtered.reduce((sum, x) => sum + (Number(x.final_amount) || 0), 0);
     const uniqueEvents = new Set(filtered.map((x) => x.event_id)).size;
+    const selectedItems = filtered.filter((x) => selectedIds.has(x.application_id));
+    const selectedTotal = selectedItems.reduce((sum, x) => sum + (Number(x.final_amount) || 0), 0);
+    const allSelected = filtered.length > 0 && selectedItems.length === filtered.length;
+    const someSelected = selectedItems.length > 0 && selectedItems.length < filtered.length;
 
     const exportParams = new URLSearchParams();
     if (eventFilter) exportParams.set('event_id', eventFilter);
@@ -86,11 +96,21 @@ async function payoutsPage(view) {
         </select>
       </div>
 
+      ${selectedItems.length ? html`
+        <div class="payouts-bulk-bar">
+          <span><b>${selectedItems.length}</b> selected · Total <b>${money(selectedTotal)}</b></span>
+          <div class="row" style="gap: 8px;">
+            <button type="button" class="btn btn-ghost btn-sm" id="payout-clear-sel">Clear</button>
+            <button type="button" class="btn btn-primary btn-sm" id="payout-bulk-paid">Mark Selected Paid (${selectedItems.length})</button>
+          </div>
+        </div>` : ''}
+
       ${filtered.length ? html`
         <div class="card payouts-table-wrap">
           <table class="payouts-table">
             <thead>
               <tr>
+                <th class="chk-col"><input type="checkbox" id="payout-select-all" ${allSelected ? 'checked' : ''} aria-label="Select all"></th>
                 <th>Name</th>
                 <th>Bank Details</th>
                 <th>Event</th>
@@ -103,8 +123,12 @@ async function payoutsPage(view) {
             <tbody>
               ${filtered.map((item) => {
                 const adj = Math.round(((item.bonus_amount || 0) - (item.deduction || 0)) * 100) / 100;
+                const isChecked = selectedIds.has(item.application_id);
                 return html`
-                  <tr>
+                  <tr class="${isChecked ? 'is-selected' : ''}">
+                    <td class="chk-col">
+                      <input type="checkbox" data-payout-select="${item.application_id}" ${isChecked ? 'checked' : ''} aria-label="Select ${item.worker_name}">
+                    </td>
                     <td>
                       <a href="#/crew/${item.worker_id}" class="payout-name-link"><b>${item.worker_name}</b></a>
                       ${item.chosen_roles || item.batch_label ? html`
@@ -159,6 +183,67 @@ async function payoutsPage(view) {
 
     const evSel = $('#payout-event', view);
     if (evSel) evSel.onchange = (ev) => { eventFilter = ev.target.value; renderPage(); };
+
+    const selAll = $('#payout-select-all', view);
+    if (selAll) {
+      selAll.indeterminate = someSelected;
+      selAll.onchange = () => {
+        if (selAll.checked) {
+          for (const item of filtered) selectedIds.add(item.application_id);
+        } else {
+          selectedIds.clear();
+        }
+        renderPage();
+      };
+    }
+
+    for (const cb of $$('[data-payout-select]', view)) {
+      cb.onchange = () => {
+        const id = Number(cb.dataset.payoutSelect);
+        if (cb.checked) selectedIds.add(id);
+        else selectedIds.delete(id);
+        renderPage();
+      };
+    }
+
+    const clearBtn = $('#payout-clear-sel', view);
+    if (clearBtn) clearBtn.onclick = () => { selectedIds.clear(); renderPage(); };
+
+    const bulkBtn = $('#payout-bulk-paid', view);
+    if (bulkBtn) {
+      bulkBtn.onclick = () => {
+        const ids = [...selectedIds];
+        const today = new Date().toISOString().slice(0, 10);
+        const m = modal(html`
+          <h2>Mark ${ids.length} Shifts as Paid</h2>
+          <p class="muted">Confirm payout for <b>${ids.length} selected part-timer${ids.length === 1 ? '' : 's'}</b> (${money(selectedTotal)}).</p>
+          <form id="bulk-paid-form" class="form">
+            <label class="field">
+              <span class="label">Payment Date</span>
+              <input type="date" name="paid_at" value="${today}" required>
+            </label>
+            <div class="form-actions">
+              <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+              <button type="submit" class="btn btn-primary">Confirm Paid (${ids.length})</button>
+            </div>
+          </form>
+        `);
+        $('[data-close]', m.el).onclick = () => m.close();
+        $('#bulk-paid-form', m.el).onsubmit = (ev) => {
+          ev.preventDefault();
+          const paidDate = ev.target.elements.paid_at.value;
+          busy(ev.submitter, async () => {
+            await api('/api/admin/applications/bulk-paid', {
+              method: 'POST',
+              body: { ids, paid_at: paidDate },
+            });
+            m.close();
+            toast(`Marked ${ids.length} shift${ids.length === 1 ? '' : 's'} as paid`);
+            await payoutsPage(view);
+          });
+        };
+      };
+    }
 
     for (const b of $$('[data-mark-paid]', view)) {
       b.onclick = () => {

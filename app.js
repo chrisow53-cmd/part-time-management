@@ -1639,6 +1639,29 @@ app.post('/api/admin/applications/:id/paid', need('admin'), route(async (req) =>
   return { ok: true, paid_at: paidAt };
 }));
 
+// Bulk mark multiple approved crew applications as paid (with custom payment date support).
+app.post('/api/admin/applications/bulk-paid', need('admin'), route(async (req) => {
+  const rawIds = Array.isArray(req.body.ids) ? req.body.ids : [];
+  const ids = [...new Set(rawIds.map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0))];
+  if (!ids.length) fail(400, 'Select at least one shift to mark as paid.');
+  const paidAt = req.body.paid_at ? new Date(req.body.paid_at).toISOString() : nowIso();
+  const placeholders = ids.map(() => '?').join(',');
+  const owned = await db.all(`
+    SELECT a.id
+    FROM applications a
+    JOIN events e ON e.id = a.event_id
+    WHERE a.id IN (${placeholders}) AND e.admin_id = ? AND a.status = 'approved'
+  `, ...ids, req.user.id);
+  const ownedIds = owned.map((r) => r.id);
+  if (!ownedIds.length) fail(404, 'No matching approved shifts found.');
+  const ownedPh = ownedIds.map(() => '?').join(',');
+  await db.run(
+    `UPDATE applications SET paid_at = ?, updated_at = ? WHERE id IN (${ownedPh})`,
+    paidAt, nowIso(), ...ownedIds
+  );
+  return { ok: true, updatedCount: ownedIds.length, paid_at: paidAt };
+}));
+
 app.post('/api/admin/applications/:id/rate', need('admin'), route(async (req) => {
   const { app, event } = await appForAdmin(req);
   if (app.status !== 'approved') fail(400, 'You can only rate approved crew.');
