@@ -1779,14 +1779,14 @@ async function profile(view) {
         </div>
 
         <div class="field-row field-row-3">
-          <label class="field"><span class="label">City / area *</span><input name="city" value="${p.city || ''}" ${!first ? 'readonly disabled class="input-locked" title="City is locked after onboarding KYC."' : 'required'}></label>
-          <label class="field"><span class="label">Date of birth</span><input name="birth_date" type="date" value="${p.birth_date || ''}" ${!first ? 'readonly disabled class="input-locked" title="DOB is locked after KYC."' : ''}></label>
-          <label class="field"><span class="label">Gender</span><select name="gender" ${!first ? 'disabled class="input-locked" title="Gender is locked after KYC."' : ''}>
+          <label class="field"><span class="label">City / area *</span><input name="city" value="${p.city || ''}" required></label>
+          <label class="field"><span class="label">Date of birth</span><input name="birth_date" type="date" value="${p.birth_date || ''}"></label>
+          <label class="field"><span class="label">Gender</span><select name="gender">
             ${['', 'Female', 'Male', 'Other', 'Prefer not to say'].map((g) => html`<option value="${g}" ${p.gender === g ? 'selected' : ''}>${g || '—'}</option>`)}</select></label>
         </div>
 
         <div class="field-row">
-          <label class="field"><span class="label">Height (cm)</span><input name="height_cm" type="number" min="100" max="230" value="${p.height_cm || ''}" placeholder="e.g. 170" ${!first ? 'readonly disabled class="input-locked" title="Height is locked after KYC."' : ''}></label>
+          <label class="field"><span class="label">Height (cm)</span><input name="height_cm" type="number" min="100" max="230" value="${p.height_cm || ''}" placeholder="e.g. 170"></label>
         </div>
 
         ${textareaWithChips({
@@ -1800,42 +1800,42 @@ async function profile(view) {
       </section>
 
       <section class="card form-section">
-        <h2>Mandatory KYC Verification Documents ${!first ? html`<span class="badge-locked">🔒 Verified &amp; Locked</span>` : ''}</h2>
-        <p class="hint">${first ? 'ShiftCrew enforces strict KYC verification. Upload high-resolution photos of your Malaysian IC and full-body fitting shots.' : 'Your identity documents and full-body photos have been verified and are permanently locked. Contact an organiser if you need to update legal documents.'}</p>
+        <h2>ID &amp; Photos</h2>
+        <p class="hint">Upload clear photos of your Malaysian IC and full-body shots for event uniform fitting.</p>
 
         <div class="kyc-grid">
           <div class="kyc-upload-card">
             <span class="label">Malaysian IC (Front) *</span>
-            <label class="kyc-drop ${!first ? 'kyc-drop-locked' : ''}" id="ic-front-drop">
-              ${first ? html`<input type="file" accept="image/*" id="ic-front-in" hidden>` : ''}
-              ${p.ic_front ? html`<img src="${p.ic_front}" class="kyc-preview" alt="IC Front" data-img-preview="${p.ic_front}" data-img-title="Malaysian IC (Front)" style="cursor:pointer;" title="Click to view full image">${first ? html`<span class="retake">Change</span>` : ''}`
+            <label class="kyc-drop" id="ic-front-drop">
+              <input type="file" accept="image/*" id="ic-front-in" hidden>
+              ${p.ic_front ? html`<img src="${p.ic_front}" class="kyc-preview" alt="IC Front" data-img-preview="${p.ic_front}" data-img-title="Malaysian IC (Front)" style="cursor:pointer;" title="Click to view full image"><span class="retake">Change</span>`
                 : html`<div class="kyc-placeholder">${raw(icons.file)}<span>Upload IC Front</span><small>Tap to choose file</small></div>`}
             </label>
           </div>
 
           <div class="kyc-upload-card">
             <span class="label">Malaysian IC (Back) *</span>
-            <label class="kyc-drop ${!first ? 'kyc-drop-locked' : ''}" id="ic-back-drop">
-              ${first ? html`<input type="file" accept="image/*" id="ic-back-in" hidden>` : ''}
-              ${p.ic_back ? html`<img src="${p.ic_back}" class="kyc-preview" alt="IC Back" data-img-preview="${p.ic_back}" data-img-title="Malaysian IC (Back)" style="cursor:pointer;" title="Click to view full image">${first ? html`<span class="retake">Change</span>` : ''}`
+            <label class="kyc-drop" id="ic-back-drop">
+              <input type="file" accept="image/*" id="ic-back-in" hidden>
+              ${p.ic_back ? html`<img src="${p.ic_back}" class="kyc-preview" alt="IC Back" data-img-preview="${p.ic_back}" data-img-title="Malaysian IC (Back)" style="cursor:pointer;" title="Click to view full image"><span class="retake">Change</span>`
                 : html`<div class="kyc-placeholder">${raw(icons.file)}<span>Upload IC Back</span><small>Tap to choose file</small></div>`}
             </label>
           </div>
 
           <div class="kyc-upload-card">
             <span class="label">Full-Body Photo (Front) *</span>
-            <label class="kyc-drop ${!first ? 'kyc-drop-locked' : ''}" id="body-front-drop">
-              ${first ? html`<input type="file" accept="image/*" id="body-front-in" hidden>` : ''}
-              ${p.body_front ? html`<img src="${p.body_front}" class="kyc-preview" alt="Body Front" data-img-preview="${p.body_front}" data-img-title="Full-Body (Front)" style="cursor:pointer;" title="Click to view full image">${first ? html`<span class="retake">Change</span>` : ''}`
+            <label class="kyc-drop" id="body-front-drop">
+              <input type="file" accept="image/*" id="body-front-in" hidden>
+              ${p.body_front ? html`<img src="${p.body_front}" class="kyc-preview" alt="Body Front" data-img-preview="${p.body_front}" data-img-title="Full-Body (Front)" style="cursor:pointer;" title="Click to view full image"><span class="retake">Change</span>`
                 : html`<div class="kyc-placeholder">${raw(icons.camera)}<span>Full-Body (Front)</span><small>Head-to-toe fitting shot</small></div>`}
             </label>
           </div>
 
           <div class="kyc-upload-card">
             <span class="label">Full-Body Photo (Back) *</span>
-            <label class="kyc-drop ${!first ? 'kyc-drop-locked' : ''}" id="body-back-drop">
-              ${first ? html`<input type="file" accept="image/*" id="body-back-in" hidden>` : ''}
-              ${p.body_back ? html`<img src="${p.body_back}" class="kyc-preview" alt="Body Back" data-img-preview="${p.body_back}" data-img-title="Full-Body (Back)" style="cursor:pointer;" title="Click to view full image">${first ? html`<span class="retake">Change</span>` : ''}`
+            <label class="kyc-drop" id="body-back-drop">
+              <input type="file" accept="image/*" id="body-back-in" hidden>
+              ${p.body_back ? html`<img src="${p.body_back}" class="kyc-preview" alt="Body Back" data-img-preview="${p.body_back}" data-img-title="Full-Body (Back)" style="cursor:pointer;" title="Click to view full image"><span class="retake">Change</span>`
                 : html`<div class="kyc-placeholder">${raw(icons.camera)}<span>Full-Body (Back)</span><small>Head-to-toe rear shot</small></div>`}
             </label>
           </div>
@@ -1924,7 +1924,7 @@ async function profile(view) {
         </label>
       </section>
 
-      <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit">${first ? 'Complete KYC & Save Profile' : 'Save Changes'}</button></div>
+      <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit">${first ? 'Save &amp; Continue' : 'Save Changes'}</button></div>
     </form>`);
 
   const pf = $('#pf');
@@ -2118,7 +2118,7 @@ async function profile(view) {
     busy(ev.submitter, async () => {
       await api('/api/profile', { method: 'PUT', body });
       await refreshMe();
-      toast(first ? 'KYC profile saved — you can now apply for jobs!' : 'Profile updated');
+      toast(first ? 'Profile saved — you can now apply for jobs!' : 'Profile updated');
       if (first) location.hash = '#/jobs';
       else render();
     });

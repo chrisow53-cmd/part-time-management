@@ -347,16 +347,26 @@ app.put('/api/profile', need('worker'), route(async (req) => {
 
   let p;
   if (isAlreadyComplete) {
-    // Once initial onboarding is complete, strictly lock immutable KYC and profile fields.
-    // Ensure only bank, accountNumber, email, and phone remain editable.
+    // Allow updating editable profile fields (phone, city, DOB, gender, height, languages, photos, and bank details)
+    // while keeping registered IC full name locked once name_locked is set.
     p = {
       ...current,
       phone: text(b.phone, 40) || current.phone,
+      city: b.city !== undefined ? (text(b.city, 100) || current.city) : current.city,
+      birth_date: b.birth_date !== undefined ? (text(b.birth_date, 10) || null) : current.birth_date,
+      gender: b.gender !== undefined ? (text(b.gender, 20) || null) : current.gender,
+      height_cm: b.height_cm !== undefined ? (b.height_cm ? int(b.height_cm) || null : null) : current.height_cm,
       languages: b.languages !== undefined ? text(b.languages, 200) : current.languages,
       ...pay,
       updated_at: nowIso(),
     };
     if (!p.phone) fail(400, 'Please enter your phone number.');
+    if (!p.city) fail(400, 'Please enter the city/area you live in.');
+    if (b.avatar) p.avatar = await saveDataUrl(req.user.id, b.avatar, IMAGE_TYPES, 4 * 1024 * 1024);
+    if (b.ic_front) p.ic_front = await saveDataUrl(req.user.id, b.ic_front, IMAGE_TYPES, 4 * 1024 * 1024);
+    if (b.ic_back) p.ic_back = await saveDataUrl(req.user.id, b.ic_back, IMAGE_TYPES, 4 * 1024 * 1024);
+    if (b.body_front) p.body_front = await saveDataUrl(req.user.id, b.body_front, IMAGE_TYPES, 4 * 1024 * 1024);
+    if (b.body_back) p.body_back = await saveDataUrl(req.user.id, b.body_back, IMAGE_TYPES, 4 * 1024 * 1024);
   } else {
     // Initial onboarding submission
     p = {
@@ -592,7 +602,7 @@ app.post('/api/events/:id/apply', need('worker'), route(async (req) => {
 
   const prof = await getProfile(req.user.id);
   if (!profileComplete(prof)) {
-    fail(400, 'Complete your KYC onboarding profile and upload all required documents (IC, photos, gear) before applying.');
+    fail(400, 'Complete your profile and upload your required ID and photos before applying.');
   }
 
   // Check Frozen Mode

@@ -2140,7 +2140,7 @@ function profileBody({ user, profile: p, stats, summary = {}, history = [], rank
         Rank &amp; Reasons <span class="crew-filter-badge">${rankHistory.length}</span>
       </button>
       <button type="button" class="crew-filter-btn ${activeTab === 'kyc' ? 'active' : ''}" data-profile-tab="kyc">
-        KYC &amp; Profile
+        ID &amp; Profile
       </button>
     </div>
 
@@ -2156,7 +2156,7 @@ function profileBody({ user, profile: p, stats, summary = {}, history = [], rank
       <div><dt>Skills</dt><dd>${p.skills || '—'}</dd></div>
     </dl>
 
-    <h3>KYC Verification Documents</h3>
+    <h3>ID &amp; Photos</h3>
     <div class="kyc-grid" style="margin-bottom: 16px;">
       <div class="kyc-upload-card">
         <span class="label">IC (Front)</span>
