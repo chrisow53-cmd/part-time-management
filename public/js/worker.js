@@ -1801,9 +1801,6 @@ async function profile(view) {
           chips: ['English', 'Bahasa Malaysia', 'Mandarin', 'Cantonese', 'Tamil', 'Hokkien'],
           value: p.languages || '',
           rows: 2,
-          readonly: !first,
-          disabled: !first,
-          hint: !first ? 'Languages are locked after onboarding KYC verification.' : '',
         })}
       </section>
 

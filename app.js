@@ -352,6 +352,7 @@ app.put('/api/profile', need('worker'), route(async (req) => {
     p = {
       ...current,
       phone: text(b.phone, 40) || current.phone,
+      languages: b.languages !== undefined ? text(b.languages, 200) : current.languages,
       ...pay,
       updated_at: nowIso(),
     };
