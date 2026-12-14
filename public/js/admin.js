@@ -1267,13 +1267,13 @@ async function eventManage(view, id) {
     return html`
       <div class="audit-actions-bar">
         <a href="/api/admin/events/${id}/export/payouts.xls" class="btn btn-primary btn-sm" download="payouts_${id}.xls">
-          📥 Download Final Payout List (.xls)
+          ${raw(icons.download)} Export Payouts (.xls)
         </a>
         <a href="/api/admin/events/${id}/export/audit.csv" class="btn btn-ghost btn-sm" download="audit_${id}.csv">
-          📥 Download Audit Data (.csv)
+          ${raw(icons.download)} Export Report (.csv)
         </a>
         <button type="button" class="btn btn-ghost btn-sm" id="btn-export-photos">
-          📷 Download Submitted Photos
+          ${raw(icons.image)} Download Photos
         </button>
       </div>
 
@@ -1281,12 +1281,12 @@ async function eventManage(view, id) {
         <table class="audit-table">
           <thead>
             <tr>
-              <th>Crew Member</th>
-              <th>Check-In (GPS &amp; Proof)</th>
-              <th>Check-Out (GPS &amp; Proof)</th>
-              <th>Photo Tasks</th>
-              <th>Checklist Items</th>
-              <th>Quantities Logged</th>
+              <th>Name</th>
+              <th>Check-In</th>
+              <th>Check-Out</th>
+              <th>Photos</th>
+              <th>Checklist</th>
+              <th>Tallies</th>
             </tr>
           </thead>
           <tbody>
@@ -1501,26 +1501,32 @@ async function eventManage(view, id) {
         <section class="card card-flush"><div id="ev-map" class="map"></div></section>
       </div>
 
-      <!-- Telegram Bot Broadcast Widget -->
+      <!-- Group Announcement (Telegram) -->
       <div class="telegram-broadcast-card">
         <div class="row-between" style="align-items:center;">
-          <h3 style="margin:0;">📢 Telegram Bot Broadcast</h3>
+          <h3 style="margin:0;">Group Announcement (Telegram)</h3>
           <span class="chip ${e.telegram_chat_id ? 'chip-approved' : 'chip-pending'}">
-            ${e.telegram_chat_id ? `Linked (Chat ID: ${e.telegram_chat_id})` : 'No Chat ID Linked'}
+            ${e.telegram_chat_id ? 'Connected' : 'Not connected'}
           </span>
         </div>
-        <p class="muted small" style="margin:0;">
-          Broadcast live announcements, briefing reminders, or instructions directly to the crew Telegram group.
-        </p>
-        <div class="telegram-templates">
-          <button type="button" class="btn btn-ghost btn-sm tg-preset" data-msg="⏰ Shift Reminder: Mandatory call time is in 1 hour. Please arrive in designated attire.">Reminder (1h)</button>
-          <button type="button" class="btn btn-ghost btn-sm tg-preset" data-msg="📢 Team Briefing: Briefing is commencing now at the main booth. Please report immediately.">Briefing Starting</button>
-          <button type="button" class="btn btn-ghost btn-sm tg-preset" data-msg="🏁 Shift Wrap-Up: Shift completed. Please submit final quantity counts and complete checkout.">Wrap-up &amp; Checkout</button>
-        </div>
-        <div class="field-row" style="margin:0;gap:8px;">
-          <input id="tg-msg" placeholder="Type announcement message to broadcast..." style="flex:1;">
-          <button type="button" class="btn btn-primary" id="tg-send" ${e.telegram_chat_id ? '' : 'disabled'}>Broadcast</button>
-        </div>
+        ${e.telegram_chat_id ? html`
+          <p class="muted small" style="margin:0;">
+            Send a quick update or reminder to your event's Telegram group.
+          </p>
+          <div class="telegram-templates">
+            <button type="button" class="btn btn-ghost btn-sm tg-preset" data-msg="Shift Reminder: Please arrive by call time in your assigned outfit.">Reminder (1h)</button>
+            <button type="button" class="btn btn-ghost btn-sm tg-preset" data-msg="Team Briefing: Briefing is starting now at the main booth. Please report immediately.">Briefing Starting</button>
+            <button type="button" class="btn btn-ghost btn-sm tg-preset" data-msg="Shift Wrap-Up: Please submit your final counts and check out.">Wrap-up &amp; Checkout</button>
+          </div>
+          <div class="field-row" style="margin:0;gap:8px;">
+            <input id="tg-msg" placeholder="Write an announcement..." style="flex:1;">
+            <button type="button" class="btn btn-primary" id="tg-send">Send Message</button>
+          </div>
+        ` : html`
+          <p class="muted small" style="margin:0;">
+            No Telegram group linked yet. Add one in <a href="#/events/${id}/edit">Edit Event</a> to send announcements here.
+          </p>
+        `}
       </div>
 
       <!-- Color-Coded Attendance & Task Audit Table -->
@@ -2220,8 +2226,15 @@ function profileBody({ user, profile: p, stats, summary = {}, history = [], rank
   const cleanPhone = p?.phone ? (p.phone.replace(/[^0-9]/g, '').startsWith('0') ? '6' + p.phone.replace(/[^0-9]/g, '') : p.phone.replace(/[^0-9]/g, '')) : '';
 
   const renderWorkHistoryTab = () => {
-    if (!history.length) return html`<p class="muted pad">No shift applications or work history yet.</p>`;
-    return html`<div class="work-hist-list">${history.map((h) => {
+    if (!history.length) return html`<p class="muted pad">No shifts yet.</p>`;
+    const approvedHist = history.filter((h) => h.status === 'approved');
+    const onTimeCount = approvedHist.filter((h) => h.on_time === true).length;
+    const unpaidCount = approvedHist.filter((h) => !h.paid_at && new Date(h.end_at) <= new Date()).length;
+    return html`
+      <div class="row-between" style="margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+        <span class="small muted">${approvedHist.length} approved shifts · ${onTimeCount} on time${unpaidCount ? ` · ${unpaidCount} unpaid` : ''}</span>
+      </div>
+      <div class="work-hist-list">${history.map((h) => {
       const score10 = h.score_10 != null ? Number(h.score_10) : (h.stars ? h.stars * 2 : null);
       let strTags = [];
       try { strTags = Array.isArray(h.strengths) ? h.strengths : JSON.parse(h.strengths || '[]'); } catch { strTags = []; }
@@ -2262,8 +2275,8 @@ function profileBody({ user, profile: p, stats, summary = {}, history = [], rank
                 <b>${h.briefing_checked_in_at ? `Joined (${fmtTime(h.briefing_checked_in_at)})` : 'Not joined'}</b>
               </div>
               <div class="work-hist-metric">
-                <small class="muted">Tasks &amp; Checklist</small>
-                <b>${h.tasks_total ? `${h.tasks_done}/${h.tasks_total} tasks` : 'No tasks'}${h.checklist_total ? ` · ${h.checklist_done}/${h.checklist_total} chk` : ''}</b>
+                <small class="muted">Progress</small>
+                <b>${h.tasks_total ? `${h.tasks_done}/${h.tasks_total} tasks` : 'No tasks'}${h.checklist_total ? ` · ${h.checklist_done}/${h.checklist_total} checklist` : ''}</b>
               </div>
             </div>
 
@@ -2300,8 +2313,8 @@ function profileBody({ user, profile: p, stats, summary = {}, history = [], rank
                   ${h.deduction > 0 ? html` · <span class="warn">−${money(h.deduction)}</span>` : ''}
                 </div>
                 ${h.paid_at
-                  ? html`<button type="button" class="link-btn small" data-hist-undo-paid="${h.id}">Undo Paid</button>`
-                  : html`<button type="button" class="btn btn-primary btn-sm" data-hist-paid="${h.id}">Approve Paid</button>`}
+                  ? html`<button type="button" class="link-btn small" data-hist-undo-paid="${h.id}">Undo</button>`
+                  : html`<button type="button" class="btn btn-primary btn-sm" data-hist-paid="${h.id}">Mark Paid</button>`}
               </div>
             </div>
           ` : h.withdrawal_requested ? html`<div class="small warn" style="margin-top:6px;">Late withdrawal reason: “${h.withdrawal_reason || '—'}”</div>` : ''}
@@ -2397,7 +2410,7 @@ function profileBody({ user, profile: p, stats, summary = {}, history = [], rank
     <!-- Clean Section Tabs -->
     <div class="crew-tabs-bar" role="tablist">
       <button type="button" class="crew-filter-btn ${activeTab === 'work' ? 'active' : ''}" data-profile-tab="work">
-        Work History <span class="crew-filter-badge">${history.length}</span>
+        Shift History <span class="crew-filter-badge">${history.length}</span>
       </button>
       <button type="button" class="crew-filter-btn ${activeTab === 'rank' ? 'active' : ''}" data-profile-tab="rank">
         Rank &amp; Reasons <span class="crew-filter-badge">${rankHistory.length}</span>
