@@ -1798,7 +1798,7 @@ async function profile(view) {
           name: 'languages',
           label: 'Languages',
           placeholder: 'e.g. English, Bahasa Malaysia, Mandarin',
-          chips: ['English', 'Bahasa Malaysia', 'Mandarin', 'Cantonese', 'Tamil', 'Hokkien'],
+          chips: ['English', 'Bahasa Malaysia', 'Mandarin', 'Cantonese', 'Tamil', 'Hokkien', 'Japanese', 'Korean'],
           value: p.languages || '',
           rows: 2,
         })}
