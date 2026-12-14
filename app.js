@@ -1825,7 +1825,7 @@ async function getUnpaidPayoutRows(organiserId, { eventId = null, scope = 'all' 
     JOIN events e ON e.id = a.event_id
     JOIN users u ON u.id = a.worker_id
     LEFT JOIN profiles p ON p.user_id = a.worker_id
-    WHERE e.organiser_id = ?
+    WHERE e.admin_id = ?
       AND a.status = 'approved'
       AND a.paid_at IS NULL
       ${whereExtra}
