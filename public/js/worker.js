@@ -1861,11 +1861,11 @@ async function profile(view) {
       </section>
 
       <section class="card form-section">
-        <h2>Certifications &amp; Abilities <small class="muted">(Optional)</small></h2>
-        <p class="hint">Optional: upload any valid certificates and declare the abilities you possess. Organisers verify these before assigning role-specific, sampling, or technical shifts:</p>
+        <h2>Certificates &amp; Skills <small class="muted">(opt.)</small></h2>
+        <p class="hint">Upload any valid certificates and list your skills. Organisers verify these for role-specific shifts:</p>
 
         <div class="certs-builder-card">
-          <label class="label"><b>Quick Add Recognized Certificate:</b></label>
+          <label class="label"><b>Quick Add:</b></label>
           <div class="cert-quick-presets">
             ${STANDARD_CERTS.map((sc) => html`
               <button type="button" class="cert-preset-btn" data-cert-preset-name="${sc.name}" data-cert-preset-ability="${sc.ability}">
@@ -1876,21 +1876,21 @@ async function profile(view) {
 
           <div class="field-row">
             <label class="field" style="flex:1;">
-              <span class="label">Certificate / Qualification Name <small class="muted">(optional)</small></span>
-              <input type="text" id="new-cert-name" placeholder="e.g. Typhoid Vaccination Certificate">
+              <span class="label">Certificate <small class="muted">(opt.)</small></span>
+              <input type="text" id="new-cert-name" placeholder="e.g. Typhoid Vaccination">
             </label>
             <label class="field" style="flex:1;">
-              <span class="label">Ability / Skill Unlocked <small class="muted">(optional)</small></span>
-              <input type="text" id="new-cert-ability" placeholder="e.g. F&amp;B sampling and food preparation">
+              <span class="label">Skill / Ability <small class="muted">(opt.)</small></span>
+              <input type="text" id="new-cert-ability" placeholder="e.g. F&amp;B sampling">
             </label>
           </div>
 
           <div style="margin: 10px 0;">
-            <span class="label">Upload Certificate Document / Photo <small class="muted">(optional)</small></span>
+            <span class="label">Document / Photo <small class="muted">(opt.)</small></span>
             <div style="display:flex;align-items:center;gap:12px;margin-top:6px;">
               <label class="btn btn-ghost btn-sm" style="cursor:pointer;">
                 <input type="file" id="new-cert-file" accept="image/*,application/pdf" hidden>
-                ${raw(icons.camera)} Choose Certificate File
+                ${raw(icons.camera)} Choose File
               </label>
               <span id="new-cert-filename" class="muted small">No file chosen</span>
             </div>
@@ -1898,7 +1898,7 @@ async function profile(view) {
           </div>
 
           <button type="button" class="btn btn-primary btn-sm" id="btn-save-cert" style="margin-top:8px;">
-            ${raw(icons.plus)} Add Certificate / Ability
+            ${raw(icons.plus)} Add Certificate
           </button>
         </div>
 
