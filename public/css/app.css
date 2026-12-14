@@ -2392,3 +2392,110 @@ select.input-locked {
 .live-cockpit-card {
   margin-bottom: 12px;
 }
+
+/* ---------- Organiser Payouts Tab ---------- */
+.payouts-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 680px) {
+  .payouts-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.payouts-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+}
+
+.payouts-stat b {
+  font-size: 1.25rem;
+}
+
+.payouts-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.payouts-toolbar input[type="search"] {
+  flex: 1 1 220px;
+}
+
+.payouts-toolbar select {
+  flex: 0 1 220px;
+}
+
+.payouts-scope-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.payouts-table-wrap {
+  padding: 0;
+  overflow-x: auto;
+}
+
+.payouts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  min-width: 820px;
+}
+
+.payouts-table th {
+  text-align: left;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.payouts-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.payouts-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.payouts-table th.num,
+.payouts-table td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.payout-name-link,
+.payout-event-link {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.payout-name-link:hover,
+.payout-event-link:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+.work-done-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}

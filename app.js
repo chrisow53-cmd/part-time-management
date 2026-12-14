@@ -1809,6 +1809,216 @@ app.get('/api/admin/events/:id/export/payouts.xls', need('admin'), async (req, r
   }
 });
 
+async function getUnpaidPayoutRows(organiserId, { eventId = null, scope = 'all' } = {}) {
+  const params = [organiserId];
+  let whereExtra = '';
+  if (eventId) {
+    whereExtra += ' AND e.id = ?';
+    params.push(eventId);
+  }
+  const rows = await db.all(`
+    SELECT a.*, u.name AS worker_name, u.email AS worker_email,
+           p.phone, p.pay_method, p.bank_name, p.bank_account_name, p.bank_account_no,
+           e.id AS ev_id, e.title AS event_title, e.start_at, e.end_at, e.pay_type, e.pay_rate,
+           e.checklists AS event_checklists, e.deduction_rules
+    FROM applications a
+    JOIN events e ON e.id = a.event_id
+    JOIN users u ON u.id = a.worker_id
+    LEFT JOIN profiles p ON p.user_id = a.worker_id
+    WHERE e.organiser_id = ?
+      AND a.status = 'approved'
+      AND a.paid_at IS NULL
+      ${whereExtra}
+    ORDER BY e.end_at DESC, u.name ASC
+  `, ...params);
+
+  const eventIds = [...new Set(rows.map((r) => r.ev_id))];
+  const taskCountsByEvent = {};
+  const subCountsByApp = {};
+  const qtyByApp = {};
+
+  if (eventIds.length) {
+    const placeholders = eventIds.map(() => '?').join(',');
+    const tRows = await db.all(
+      `SELECT event_id, COUNT(*) AS cnt FROM event_tasks WHERE event_id IN (${placeholders}) GROUP BY event_id`,
+      ...eventIds
+    );
+    for (const t of tRows) taskCountsByEvent[t.event_id] = Number(t.cnt) || 0;
+
+    const appIds = rows.map((r) => r.id);
+    const appPh = appIds.map(() => '?').join(',');
+    const sRows = await db.all(
+      `SELECT application_id, COUNT(DISTINCT task_id) AS cnt FROM task_submissions WHERE application_id IN (${appPh}) GROUP BY application_id`,
+      ...appIds
+    );
+    for (const s of sRows) subCountsByApp[s.application_id] = Number(s.cnt) || 0;
+
+    const qRows = await db.all(
+      `SELECT application_id, item_name, SUM(count) AS total FROM quantity_logs WHERE application_id IN (${appPh}) GROUP BY application_id, item_name`,
+      ...appIds
+    );
+    for (const q of qRows) {
+      if (!qtyByApp[q.application_id]) qtyByApp[q.application_id] = [];
+      qtyByApp[q.application_id].push(`${q.item_name}: ${q.total}`);
+    }
+  }
+
+  const nowMs = Date.now();
+  const enriched = rows.map((r) => {
+    const ev = {
+      id: r.ev_id,
+      title: r.event_title,
+      start_at: r.start_at,
+      end_at: r.end_at,
+      pay_type: r.pay_type,
+      pay_rate: r.pay_rate,
+      deduction_rules: r.deduction_rules,
+    };
+    const earn = shiftEarnings(ev, r);
+    let chkDefs = [];
+    try { chkDefs = JSON.parse(r.event_checklists || '[]'); } catch { chkDefs = []; }
+    if (!chkDefs.length) chkDefs = ['Verify uniform & IC badge', 'Setup booth & materials', 'Execute assigned tasks', 'Handover to PIC & area cleanup'];
+    let chkDone = [];
+    try { chkDone = JSON.parse(r.checklist_items || '[]'); } catch { chkDone = []; }
+
+    const ended = new Date(r.end_at).getTime() <= nowMs;
+    const live = new Date(r.start_at).getTime() <= nowMs && !ended;
+    const bankParts = [r.bank_name || 'No bank', r.bank_account_no || '—'].filter(Boolean);
+    const holder = r.bank_account_name || r.worker_name;
+    const bankSummary = r.bank_name && r.bank_account_no
+      ? `${r.bank_name} · ${r.bank_account_no} (${holder})`
+      : 'Bank details missing';
+
+    return {
+      application_id: r.id,
+      worker_id: r.worker_id,
+      worker_name: r.worker_name,
+      phone: r.phone || '',
+      bank_name: r.bank_name || '',
+      bank_account_no: r.bank_account_no || '',
+      bank_account_name: holder,
+      bank_summary: bankSummary,
+      event_id: r.ev_id,
+      event_title: r.event_title,
+      start_at: r.start_at,
+      end_at: r.end_at,
+      batch_label: r.batch_label || (r.batch_number ? `Batch ${r.batch_number}` : 'Batch 1'),
+      chosen_roles: r.chosen_roles || '',
+      checkin_at: r.checkin_at,
+      checkout_at: r.checkout_at,
+      briefing_checked_in_at: r.briefing_checked_in_at,
+      checklist_done: chkDone.filter((x) => chkDefs.includes(x)).length,
+      checklist_total: chkDefs.length,
+      tasks_done: subCountsByApp[r.id] || 0,
+      tasks_total: taskCountsByEvent[r.ev_id] || 0,
+      tallies: qtyByApp[r.id] || [],
+      gross: earn.gross,
+      deduction: r.deduction || 0,
+      deduction_reason: r.deduction_reason || '',
+      bonus_amount: r.bonus_amount || 0,
+      final_amount: earn.amount,
+      ended,
+      live,
+    };
+  });
+
+  const filtered = scope === 'ended' ? enriched.filter((x) => x.ended) : enriched;
+  const eventsMap = new Map();
+  for (const r of enriched) {
+    if (!eventsMap.has(r.event_id)) eventsMap.set(r.event_id, { id: r.event_id, title: r.event_title, start_at: r.start_at });
+  }
+  return { items: filtered, allCount: enriched.length, events: [...eventsMap.values()] };
+}
+
+app.get('/api/admin/unpaid-payouts', need('admin'), route(async (req) => {
+  const eventId = req.query.event_id ? int(req.query.event_id) : null;
+  const scope = req.query.scope === 'ended' ? 'ended' : 'all';
+  return await getUnpaidPayoutRows(req.user.id, { eventId, scope });
+}));
+
+app.get('/api/admin/unpaid-payouts/export.xls', need('admin'), async (req, res, next) => {
+  try {
+    const eventId = req.query.event_id ? int(req.query.event_id) : null;
+    const scope = req.query.scope === 'ended' ? 'ended' : 'all';
+    const q = (req.query.q || '').trim().toLowerCase();
+    const { items } = await getUnpaidPayoutRows(req.user.id, { eventId, scope });
+    const list = q
+      ? items.filter((x) => `${x.worker_name} ${x.bank_summary} ${x.event_title} ${x.chosen_roles}`.toLowerCase().includes(q))
+      : items;
+
+    const escXml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const fmtMyDate = (iso) => new Date(iso).toLocaleDateString('en-MY', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' });
+    const fmtMyTime = (iso) => new Date(iso).toLocaleTimeString('en-MY', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kuala_Lumpur' });
+
+    const rowsXml = [`
+      <Row ss:Height="24">
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Name</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Bank Details</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Event</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Date &amp; Time</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Work Done</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Adjustments (RM)</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Final Payout (RM)</Data></Cell>
+      </Row>
+    `];
+
+    for (const c of list) {
+      const when = `${fmtMyDate(c.start_at)} ${fmtMyTime(c.start_at)} - ${fmtMyTime(c.end_at)}`;
+      const workParts = [];
+      workParts.push(c.checkin_at ? `In ${fmtMyTime(c.checkin_at)}` : 'No check-in');
+      if (c.checkout_at) workParts.push(`Out ${fmtMyTime(c.checkout_at)}`);
+      workParts.push(`Checklist ${c.checklist_done}/${c.checklist_total}`);
+      if (c.tasks_total) workParts.push(`Tasks ${c.tasks_done}/${c.tasks_total}`);
+      if (c.tallies.length) workParts.push(c.tallies.join(', '));
+      const adj = Math.round(((c.bonus_amount || 0) - (c.deduction || 0)) * 100) / 100;
+
+      rowsXml.push(`
+        <Row ss:Height="20">
+          <Cell><Data ss:Type="String">${escXml(c.worker_name)}</Data></Cell>
+          <Cell><Data ss:Type="String">${escXml(c.bank_summary)}</Data></Cell>
+          <Cell><Data ss:Type="String">${escXml(c.event_title)}${c.chosen_roles ? ` (${escXml(c.chosen_roles)})` : ''}</Data></Cell>
+          <Cell><Data ss:Type="String">${escXml(when)}</Data></Cell>
+          <Cell><Data ss:Type="String">${escXml(workParts.join(' · '))}</Data></Cell>
+          <Cell><Data ss:Type="Number">${adj}</Data></Cell>
+          <Cell><Data ss:Type="Number">${c.final_amount}</Data></Cell>
+        </Row>
+      `);
+    }
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/></Style>
+  <Style ss:ID="Header">
+   <Font ss:Bold="1" ss:Color="#FFFFFF"/>
+   <Interior ss:Color="#1E293B" ss:Pattern="Solid"/>
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+  </Style>
+ </Styles>
+ <Worksheet ss:Name="Unpaid Payouts">
+  <Table>
+   <Column ss:Width="160"/>
+   <Column ss:Width="240"/>
+   <Column ss:Width="180"/>
+   <Column ss:Width="170"/>
+   <Column ss:Width="260"/>
+   <Column ss:Width="110"/>
+   <Column ss:Width="120"/>
+   ${rowsXml.join('\n')}
+  </Table>
+ </Worksheet>
+</Workbook>`;
+
+    res.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="ShiftCrew_Unpaid_Payouts.xls"');
+    res.send(xml);
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.get('/api/admin/events/:id/export/audit.csv', need('admin'), async (req, res, next) => {
   try {
     const event = await ownEvent(req);

@@ -7,6 +7,7 @@ const NAV = {
   admin: [
     { href: '#/events', label: 'Events', match: /^\/events/ },
     { href: '#/crew', label: 'Crew & ranks', match: /^\/crew/ },
+    { href: '#/payouts', label: 'Payouts', match: /^\/payouts/ },
   ],
   worker: [
     { href: '#/shifts', label: 'Dashboard', match: /^\/(shifts|$)/ },

@@ -19,7 +19,197 @@ export async function route(path, view) {
   if ((m = path.match(/^\/events\/(\d+)\/chat$/))) return chatPage(view, Number(m[1]), `#/events/${m[1]}`, 'Back to event');
   if (path === '/crew') return crewList(view);
   if ((m = path.match(/^\/crew\/(\d+)$/))) return crewDetail(view, Number(m[1]));
+  if (path === '/payouts') return payoutsPage(view);
   location.replace('#/events');
+}
+
+// ---------------------------------------------------------------- payouts (all unpaid)
+
+async function payoutsPage(view) {
+  let scope = 'all';
+  let eventFilter = '';
+  let query = '';
+
+  const data = await api('/api/admin/unpaid-payouts');
+  const allItems = data.items || [];
+  const eventsList = data.events || [];
+
+  const renderPage = () => {
+    const q = query.trim().toLowerCase();
+    const filtered = allItems.filter((item) => {
+      if (scope === 'ended' && !item.ended) return false;
+      if (eventFilter && String(item.event_id) !== eventFilter) return false;
+      if (q) {
+        const hay = `${item.worker_name} ${item.bank_summary} ${item.event_title} ${item.chosen_roles}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const totalOutstanding = filtered.reduce((sum, x) => sum + (Number(x.final_amount) || 0), 0);
+    const endedReady = filtered.filter((x) => x.ended);
+    const endedOutstanding = endedReady.reduce((sum, x) => sum + (Number(x.final_amount) || 0), 0);
+
+    const exportParams = new URLSearchParams();
+    if (eventFilter) exportParams.set('event_id', eventFilter);
+    if (scope === 'ended') exportParams.set('scope', 'ended');
+    if (q) exportParams.set('q', query.trim());
+    const exportUrl = `/api/admin/unpaid-payouts/export.xls?${exportParams.toString()}`;
+
+    mount(view, html`
+      <div class="page-head">
+        <div>
+          <h1>Payouts</h1>
+          <p class="muted small" style="margin: 2px 0 0;">Unpaid part-timers across your events</p>
+        </div>
+        <a href="${exportUrl}" class="btn btn-primary" download>
+          ${raw(icons.download)} Download Excel (.xls)
+        </a>
+      </div>
+
+      <div class="payouts-summary-grid">
+        <div class="card payouts-stat">
+          <span class="muted small">Unpaid Shifts</span>
+          <b>${filtered.length}</b>
+        </div>
+        <div class="card payouts-stat">
+          <span class="muted small">Ready to Pay (Ended)</span>
+          <b>${endedReady.length} <small class="muted" style="font-weight:500;">(${money(endedOutstanding)})</small></b>
+        </div>
+        <div class="card payouts-stat">
+          <span class="muted small">Total Outstanding</span>
+          <b style="color: var(--brand);">${money(totalOutstanding)}</b>
+        </div>
+      </div>
+
+      <div class="payouts-toolbar">
+        <input type="search" id="payout-search" placeholder="Search name, bank, or event..." value="${query}">
+        <select id="payout-event">
+          <option value="">All Events (${eventsList.length})</option>
+          ${eventsList.map((ev) => html`<option value="${ev.id}" ${eventFilter === String(ev.id) ? 'selected' : ''}>${ev.title}</option>`)}
+        </select>
+        <div class="payouts-scope-tabs">
+          <button type="button" class="crew-filter-btn ${scope === 'all' ? 'active' : ''}" data-scope="all">All Unpaid</button>
+          <button type="button" class="crew-filter-btn ${scope === 'ended' ? 'active' : ''}" data-scope="ended">Ended Only</button>
+        </div>
+      </div>
+
+      ${filtered.length ? html`
+        <div class="card payouts-table-wrap">
+          <table class="payouts-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Bank Details</th>
+                <th>Event</th>
+                <th>When</th>
+                <th>Work Done</th>
+                <th class="num">Amount</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.map((item) => {
+                const adj = Math.round(((item.bonus_amount || 0) - (item.deduction || 0)) * 100) / 100;
+                return html`
+                  <tr>
+                    <td>
+                      <a href="#/crew/${item.worker_id}" class="payout-name-link"><b>${item.worker_name}</b></a>
+                      ${item.chosen_roles || item.batch_label ? html`
+                        <div class="small muted">${[item.batch_label, item.chosen_roles].filter(Boolean).join(' · ')}</div>` : ''}
+                    </td>
+                    <td>
+                      ${item.bank_name && item.bank_account_no ? html`
+                        <div><b>${item.bank_name}</b> · <span class="mono">${item.bank_account_no}</span></div>
+                        <div class="small muted">${item.bank_account_name}</div>
+                      ` : html`<span class="warn small">Missing bank details</span>`}
+                    </td>
+                    <td>
+                      <a href="#/events/${item.event_id}" class="payout-event-link">${item.event_title}</a>
+                    </td>
+                    <td>
+                      <div>${fmtDate(item.start_at)}</div>
+                      <div class="small muted">${fmtTime(item.start_at)} – ${fmtTime(item.end_at)}</div>
+                      <span class="chip ${item.ended ? 'chip-approved' : item.live ? 'chip-live' : 'chip-pending'}" style="margin-top:3px;">
+                        ${item.ended ? 'Ended' : item.live ? 'Live' : 'Upcoming'}
+                      </span>
+                    </td>
+                    <td>
+                      <div class="work-done-list">
+                        <span>${item.checkin_at ? `In ${fmtTime(item.checkin_at)}` : 'No check-in'}${item.checkout_at ? ` · Out ${fmtTime(item.checkout_at)}` : ''}</span>
+                        <span class="small muted">Checklist ${item.checklist_done}/${item.checklist_total}${item.tasks_total ? ` · Tasks ${item.tasks_done}/${item.tasks_total}` : ''}</span>
+                        ${item.tallies.length ? html`<span class="small muted">${item.tallies.join(' · ')}</span>` : ''}
+                      </div>
+                    </td>
+                    <td class="num">
+                      <b>${money(item.final_amount)}</b>
+                      ${adj !== 0 ? html`<div class="small ${adj < 0 ? 'warn' : 'checked'}">${adj > 0 ? `+${money(adj)}` : `−${money(Math.abs(adj))}`}</div>` : ''}
+                    </td>
+                    <td>
+                      <button type="button" class="btn btn-primary btn-sm" data-mark-paid="${item.application_id}" data-worker="${item.worker_name}">Mark Paid</button>
+                    </td>
+                  </tr>`;
+              })}
+            </tbody>
+          </table>
+        </div>
+      ` : empty('No unpaid payouts found', 'All matching shifts have been paid or no shifts match your filters.')}
+    `);
+
+    const searchIn = $('#payout-search', view);
+    if (searchIn) searchIn.oninput = (ev) => {
+      const pos = ev.target.selectionStart;
+      query = ev.target.value;
+      renderPage();
+      const next = $('#payout-search', view);
+      if (next) { next.focus(); if (typeof next.setSelectionRange === 'function') next.setSelectionRange(pos, pos); }
+    };
+
+    const evSel = $('#payout-event', view);
+    if (evSel) evSel.onchange = (ev) => { eventFilter = ev.target.value; renderPage(); };
+
+    for (const b of $$('[data-scope]', view)) {
+      b.onclick = () => { scope = b.dataset.scope; renderPage(); };
+    }
+
+    for (const b of $$('[data-mark-paid]', view)) {
+      b.onclick = () => {
+        const appId = Number(b.dataset.markPaid);
+        const wName = b.dataset.worker;
+        const today = new Date().toISOString().slice(0, 10);
+        const m = modal(html`
+          <h2>Mark as Paid</h2>
+          <p class="muted">Confirm payout for <b>${wName}</b>.</p>
+          <form id="mark-paid-form" class="form">
+            <label class="field">
+              <span class="label">Payment Date</span>
+              <input type="date" name="paid_at" value="${today}" required>
+            </label>
+            <div class="form-actions">
+              <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+              <button type="submit" class="btn btn-primary">Confirm Paid</button>
+            </div>
+          </form>
+        `);
+        $('[data-close]', m.el).onclick = () => m.close();
+        $('#mark-paid-form', m.el).onsubmit = (ev) => {
+          ev.preventDefault();
+          const paidDate = ev.target.elements.paid_at.value;
+          busy(ev.submitter, async () => {
+            await api(`/api/admin/applications/${appId}/paid`, {
+              method: 'POST',
+              body: { paid: true, paid_at: paidDate },
+            });
+            m.close();
+            toast(`Marked ${wName} as paid`);
+            await payoutsPage(view);
+          });
+        };
+      };
+    }
+  };
+
+  renderPage();
 }
 
 const isLive = (e) => new Date(e.start_at) <= new Date() && new Date(e.end_at) > new Date();
