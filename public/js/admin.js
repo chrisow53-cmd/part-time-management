@@ -720,7 +720,7 @@ function rateModal(a, onDone) {
       </div>
 
       <div class="notes-internal-box">
-        <span style="font-size:.84rem;font-weight:700;color:var(--warn);">🔒 Internal Organiser Notes (Private - Not visible to crew)</span>
+        <span style="font-size:.84rem;font-weight:700;color:var(--warn);display:inline-flex;align-items:center;gap:6px;">${raw(icons.lock)} Internal Organiser Notes (Private - Not visible to crew)</span>
         <label class="field" style="margin:0;">
           <span class="label" style="font-size:.8rem;">Positive Strengths / Highlights</span>
           <textarea name="internal_positive_notes" rows="2" placeholder="e.g. Excellent upsell ability, proactive in assisting customers">${a.internal_positive_notes || ''}</textarea>

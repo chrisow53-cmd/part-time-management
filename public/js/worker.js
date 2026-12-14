@@ -555,7 +555,7 @@ async function shifts(view) {
             })}
           </div>
         ` : html`
-          <p class="small muted" style="margin:6px 0 0;">🔒 ${lockHint}</p>
+          <p class="small muted" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
         `}
       </div>
 
@@ -579,7 +579,7 @@ async function shifts(view) {
             })}
           </div>
         ` : html`
-          <p class="small muted" style="margin:6px 0 0;">🔒 ${lockHint}</p>
+          <p class="small muted" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
         `}
       </div>
 
@@ -811,7 +811,7 @@ async function shifts(view) {
                 <div class="hist-row-right">
                   ${s.earnings?.deduction ? deductionLines(s) : ''}
                   ${s.ratings_disabled ? ''
-                    : s.rating_locked ? html`<small class="muted">🔒 Rating locked (&lt;${s.rating_progress?.required || 5} shifts)</small>`
+                    : s.rating_locked ? html`<small class="muted" style="display:inline-flex;align-items:center;gap:4px;">${raw(icons.lock)} Rating locked (&lt;${s.rating_progress?.required || 5} shifts)</small>`
                     : s.score_10 != null ? html`<span class="rating-10-badge">★ ${Number(s.score_10).toFixed(1)}/10</span>`
                     : s.stars != null ? html`<span>${stars(s.stars)}</span>`
                     : s.status === 'approved' ? html`<small class="muted">Not rated yet</small>` : ''}
@@ -1282,7 +1282,7 @@ function postEventModal(s) {
           <div class="timeline-card">
             <span style="font-size:.82rem;font-weight:700;text-transform:uppercase;color:var(--muted);">Organiser Review</span>
             <div class="rating-locked-banner" style="margin: 6px 0; padding: 10px 12px;">
-              <span class="rating-locked-icon">🔒</span>
+              <span class="rating-locked-icon">${raw(icons.lock)}</span>
               <span class="small muted">Rating score unlocks after completing at least ${s.rating_progress?.required || 5} shifts.</span>
             </div>
           </div>`
@@ -1666,7 +1666,7 @@ async function rank(view) {
 
     ${st.ratings_disabled ? '' : st.rating_locked ? html`
       <div class="rating-locked-banner" style="margin-bottom: 14px;">
-        <span class="rating-locked-icon">🔒</span>
+        <span class="rating-locked-icon">${raw(icons.lock)}</span>
         <div>
           <strong>Ratings Locked</strong>
           <p class="muted small" style="margin: 2px 0 0;">
@@ -1680,7 +1680,7 @@ async function rank(view) {
       ${rankBadge(r, true)}
       <div class="rank-stats">
         ${st.ratings_disabled ? '' : st.rating_locked ? html`
-          <div><b>🔒 Locked</b><small>unlocks at ${st.rating_progress?.required || 5} shifts</small></div>
+          <div><b>${raw(icons.lock)} Locked</b><small>unlocks at ${st.rating_progress?.required || 5} shifts</small></div>
         ` : html`
           <div><b>${st.avgScore10 ? st.avgScore10.toFixed(1) : (st.avgStars ? (st.avgStars * 2).toFixed(1) : '—')} / 10</b><small>avg rating</small></div>
           <div><b>${st.ratedJobs || 0}</b><small>rated shifts</small></div>
@@ -1709,7 +1709,7 @@ async function rank(view) {
       <h2 class="section-title">Ratings history</h2>
       ${st.rating_locked ? html`
         <div class="card" style="padding: 16px;">
-          <p class="muted pad" style="margin:0;">🔒 Your performance scores will appear here once you complete ${st.rating_progress?.required || 5} shifts (${st.rating_progress?.completed || 0}/${st.rating_progress?.required || 5} done).</p>
+          <p class="muted pad" style="margin:0;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} Your performance scores will appear here once you complete ${st.rating_progress?.required || 5} shifts (${st.rating_progress?.completed || 0}/${st.rating_progress?.required || 5} done).</p>
         </div>`
         : feedback.length ? html`<div class="feedback">${feedback.map((f) => {
           const score10 = f.score_10 != null ? Number(f.score_10) : (f.stars ? f.stars * 2 : null);
@@ -1784,7 +1784,7 @@ async function profile(view) {
         </div>
 
         <label class="field">
-          <span class="label">Full name (Registered IC) * ${state.user.name_locked ? html`<span class="badge-locked">🔒 Locked to IC</span>` : html`<span class="tag">1-Time Edit Allowed</span>`}</span>
+          <span class="label">Full name (Registered IC) * ${state.user.name_locked ? html`<span class="badge-locked">${raw(icons.lock)} Locked to IC</span>` : html`<span class="tag">1-Time Edit Allowed</span>`}</span>
           <input name="name" value="${state.user.name}" maxlength="100" required ${state.user.name_locked ? 'readonly disabled class="input-locked" title="Locked to registered IC and cannot be altered."' : 'placeholder="Enter your exact IC full name"'}>
           <span class="hint">${state.user.name_locked ? 'Full name is permanently locked to prevent identity tampering. Payouts are made strictly to this name.' : 'You can edit your full name once to match your Malaysian IC. After changing it, it will be locked.'}</span>
         </label>
