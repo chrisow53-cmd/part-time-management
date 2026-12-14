@@ -1918,7 +1918,7 @@ async function profile(view) {
           </label>
         </div>
         <label class="field">
-          <span class="label">Name on the account <span class="badge-locked">🔒 (Locked to IC Name)</span></span>
+          <span class="label">Name on the account</span>
           <input name="bank_account_name" class="input-locked" readonly disabled maxlength="100" value="${state.user.name}" title="Locked to your registered IC name (${state.user.name}) and cannot be edited.">
           <span class="hint">Locked to registered IC name (<b id="ic-name-hint">${state.user.name}</b>). Third-party accounts are rejected.</span>
         </label>
