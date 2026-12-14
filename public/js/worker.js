@@ -544,19 +544,19 @@ async function shifts(view) {
           <div class="checklist-progress-bar">
             <div class="checklist-progress-fill" style="width:${checkPct}%;"></div>
           </div>
-          <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
-            ${checklistDefs.map((taskStr, idx) => {
-              const isChecked = completedChecklist.includes(taskStr);
-              return html`
-                <label class="tap-check-row">
-                  <input type="checkbox" data-shift-check="${idx}" data-shift-id="${s.id}" data-item-text="${taskStr}" ${isChecked ? 'checked' : ''} ${s.checkout_at ? 'disabled' : ''}>
-                  <span>${taskStr}</span>
-                </label>`;
-            })}
-          </div>
         ` : html`
-          <p class="small muted" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
+          <p class="small muted" style="margin:6px 0 4px;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
         `}
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;${!shiftLiveActive && !s.checkout_at ? 'opacity:0.55;pointer-events:none;' : ''}">
+          ${checklistDefs.map((taskStr, idx) => {
+            const isChecked = completedChecklist.includes(taskStr);
+            return html`
+              <label class="tap-check-row">
+                <input type="checkbox" data-shift-check="${idx}" data-shift-id="${s.id}" data-item-text="${taskStr}" ${isChecked ? 'checked' : ''} ${!shiftLiveActive ? 'disabled' : ''}>
+                <span>${taskStr}</span>
+              </label>`;
+          })}
+        </div>
       </div>
 
       <!-- Live Quantity Reporting Widget -->
@@ -567,20 +567,19 @@ async function shifts(view) {
             ? html`<button type="button" class="btn btn-ghost btn-sm" data-log-quantity="${s.id}">+ Log Count</button>`
             : html`<small class="muted">${s.checkout_at ? 'Final' : 'After check-in'}</small>`}
         </div>
-        ${(shiftLiveActive || s.checkout_at) ? html`
-          <div class="quantity-tally-list">
-            ${quantityTargets.map((qName) => {
-              const val = myQtys[qName] || 0;
-              return html`
-                <div class="quantity-tally-chip">
-                  <span>${qName}:</span>
-                  <b>${val}</b>
-                </div>`;
-            })}
-          </div>
-        ` : html`
-          <p class="small muted" style="margin:6px 0 0;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
-        `}
+        ${(!shiftLiveActive && !s.checkout_at) ? html`
+          <p class="small muted" style="margin:6px 0 4px;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
+        ` : ''}
+        <div class="quantity-tally-list" style="${!shiftLiveActive && !s.checkout_at ? 'opacity:0.55;' : ''}">
+          ${quantityTargets.map((qName) => {
+            const val = myQtys[qName] || 0;
+            return html`
+              <div class="quantity-tally-chip">
+                <span>${qName}:</span>
+                <b>${val}</b>
+              </div>`;
+          })}
+        </div>
       </div>
 
       <button class="link-btn small" data-terms="${s.id}">Pay calculator, payment &amp; rules</button>
