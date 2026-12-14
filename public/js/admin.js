@@ -26,7 +26,6 @@ export async function route(path, view) {
 // ---------------------------------------------------------------- payouts (all unpaid)
 
 async function payoutsPage(view) {
-  let scope = 'all';
   let eventFilter = '';
   let query = '';
 
@@ -37,7 +36,6 @@ async function payoutsPage(view) {
   const renderPage = () => {
     const q = query.trim().toLowerCase();
     const filtered = allItems.filter((item) => {
-      if (scope === 'ended' && !item.ended) return false;
       if (eventFilter && String(item.event_id) !== eventFilter) return false;
       if (q) {
         const hay = `${item.worker_name} ${item.bank_summary} ${item.event_title} ${item.chosen_roles}`.toLowerCase();
@@ -47,12 +45,10 @@ async function payoutsPage(view) {
     });
 
     const totalOutstanding = filtered.reduce((sum, x) => sum + (Number(x.final_amount) || 0), 0);
-    const endedReady = filtered.filter((x) => x.ended);
-    const endedOutstanding = endedReady.reduce((sum, x) => sum + (Number(x.final_amount) || 0), 0);
+    const uniqueEvents = new Set(filtered.map((x) => x.event_id)).size;
 
     const exportParams = new URLSearchParams();
     if (eventFilter) exportParams.set('event_id', eventFilter);
-    if (scope === 'ended') exportParams.set('scope', 'ended');
     if (q) exportParams.set('q', query.trim());
     const exportUrl = `/api/admin/unpaid-payouts/export.xls?${exportParams.toString()}`;
 
@@ -60,7 +56,7 @@ async function payoutsPage(view) {
       <div class="page-head">
         <div>
           <h1>Payouts</h1>
-          <p class="muted small" style="margin: 2px 0 0;">Unpaid part-timers across your events</p>
+          <p class="muted small" style="margin: 2px 0 0;">Completed shifts awaiting payment</p>
         </div>
         <a href="${exportUrl}" class="btn btn-primary" download>
           ${raw(icons.download)} Download Excel (.xls)
@@ -73,8 +69,8 @@ async function payoutsPage(view) {
           <b>${filtered.length}</b>
         </div>
         <div class="card payouts-stat">
-          <span class="muted small">Ready to Pay (Ended)</span>
-          <b>${endedReady.length} <small class="muted" style="font-weight:500;">(${money(endedOutstanding)})</small></b>
+          <span class="muted small">Completed Events</span>
+          <b>${uniqueEvents}</b>
         </div>
         <div class="card payouts-stat">
           <span class="muted small">Total Outstanding</span>
@@ -88,10 +84,6 @@ async function payoutsPage(view) {
           <option value="">All Events (${eventsList.length})</option>
           ${eventsList.map((ev) => html`<option value="${ev.id}" ${eventFilter === String(ev.id) ? 'selected' : ''}>${ev.title}</option>`)}
         </select>
-        <div class="payouts-scope-tabs">
-          <button type="button" class="crew-filter-btn ${scope === 'all' ? 'active' : ''}" data-scope="all">All Unpaid</button>
-          <button type="button" class="crew-filter-btn ${scope === 'ended' ? 'active' : ''}" data-scope="ended">Ended Only</button>
-        </div>
       </div>
 
       ${filtered.length ? html`
@@ -153,7 +145,7 @@ async function payoutsPage(view) {
             </tbody>
           </table>
         </div>
-      ` : empty('No unpaid payouts found', 'All matching shifts have been paid or no shifts match your filters.')}
+      ` : empty('No unpaid payouts', 'All completed shifts have been paid.')}
     `);
 
     const searchIn = $('#payout-search', view);
@@ -167,10 +159,6 @@ async function payoutsPage(view) {
 
     const evSel = $('#payout-event', view);
     if (evSel) evSel.onchange = (ev) => { eventFilter = ev.target.value; renderPage(); };
-
-    for (const b of $$('[data-scope]', view)) {
-      b.onclick = () => { scope = b.dataset.scope; renderPage(); };
-    }
 
     for (const b of $$('[data-mark-paid]', view)) {
       b.onclick = () => {

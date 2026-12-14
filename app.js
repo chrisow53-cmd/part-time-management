@@ -1809,8 +1809,9 @@ app.get('/api/admin/events/:id/export/payouts.xls', need('admin'), async (req, r
   }
 });
 
-async function getUnpaidPayoutRows(organiserId, { eventId = null, scope = 'all' } = {}) {
-  const params = [organiserId];
+async function getUnpaidPayoutRows(organiserId, { eventId = null } = {}) {
+  const nowIsoStr = nowIso();
+  const params = [organiserId, nowIsoStr];
   let whereExtra = '';
   if (eventId) {
     whereExtra += ' AND e.id = ?';
@@ -1828,6 +1829,7 @@ async function getUnpaidPayoutRows(organiserId, { eventId = null, scope = 'all' 
     WHERE e.admin_id = ?
       AND a.status = 'approved'
       AND a.paid_at IS NULL
+      AND e.end_at <= ?
       ${whereExtra}
     ORDER BY e.end_at DESC, u.name ASC
   `, ...params);
@@ -1926,26 +1928,23 @@ async function getUnpaidPayoutRows(organiserId, { eventId = null, scope = 'all' 
     };
   });
 
-  const filtered = scope === 'ended' ? enriched.filter((x) => x.ended) : enriched;
   const eventsMap = new Map();
   for (const r of enriched) {
     if (!eventsMap.has(r.event_id)) eventsMap.set(r.event_id, { id: r.event_id, title: r.event_title, start_at: r.start_at });
   }
-  return { items: filtered, allCount: enriched.length, events: [...eventsMap.values()] };
+  return { items: enriched, allCount: enriched.length, events: [...eventsMap.values()] };
 }
 
 app.get('/api/admin/unpaid-payouts', need('admin'), route(async (req) => {
   const eventId = req.query.event_id ? int(req.query.event_id) : null;
-  const scope = req.query.scope === 'ended' ? 'ended' : 'all';
-  return await getUnpaidPayoutRows(req.user.id, { eventId, scope });
+  return await getUnpaidPayoutRows(req.user.id, { eventId });
 }));
 
 app.get('/api/admin/unpaid-payouts/export.xls', need('admin'), async (req, res, next) => {
   try {
     const eventId = req.query.event_id ? int(req.query.event_id) : null;
-    const scope = req.query.scope === 'ended' ? 'ended' : 'all';
     const q = (req.query.q || '').trim().toLowerCase();
-    const { items } = await getUnpaidPayoutRows(req.user.id, { eventId, scope });
+    const { items } = await getUnpaidPayoutRows(req.user.id, { eventId });
     const list = q
       ? items.filter((x) => `${x.worker_name} ${x.bank_summary} ${x.event_title} ${x.chosen_roles}`.toLowerCase().includes(q))
       : items;
