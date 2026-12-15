@@ -1328,13 +1328,17 @@ async function eventManage(view, id) {
                       <span class="${inClass}">
                         ${hasIn ? `✓ In ${fmtTime(a.checkin_at)}` : '✗ Not Checked In'}
                       </span>
-                      ${hasIn ? html`<small class="muted" style="display:block;">${fmtDistance(a.checkin_distance)}${inLate > 0 ? ` · Late ${inLate}m` : ''}</small>` : ''}
+                      ${hasIn
+                        ? html`<small class="muted" style="display:block;">${fmtDistance(a.checkin_distance)}${inLate > 0 ? ` · Late ${inLate}m` : ''} · <button type="button" class="link-btn small" data-override-att="${a.id}" data-mode="checkin">Edit</button></small>`
+                        : html`<div style="margin-top:4px;"><button type="button" class="btn btn-ghost btn-sm" data-override-att="${a.id}" data-mode="checkin">Approve Check-In</button></div>`}
                     </td>
                     <td>
                       <span class="${outClass}">
                         ${hasOut ? `✓ Out ${fmtTime(a.checkout_at)}` : '✗ Not Checked Out'}
                       </span>
-                      ${hasOut ? html`<small class="muted" style="display:block;">${fmtDistance(a.checkout_distance)}${outEarly ? ' · Early' : ''}</small>` : ''}
+                      ${hasOut
+                        ? html`<small class="muted" style="display:block;">${fmtDistance(a.checkout_distance)}${outEarly ? ' · Early' : ''} · <button type="button" class="link-btn small" data-override-att="${a.id}" data-mode="checkout">Edit</button></small>`
+                        : html`<div style="margin-top:4px;"><button type="button" class="btn btn-ghost btn-sm" data-override-att="${a.id}" data-mode="checkout">Approve Check-Out</button></div>`}
                     </td>
                     <td>
                       <span class="${taskClass}">${subs.length}/${taskTotal} tasks</span>
@@ -1645,6 +1649,57 @@ async function eventManage(view, id) {
       b.onclick = () => {
         const input = $('#tg-msg', view);
         if (input) input.value = b.dataset.msg;
+      };
+    }
+
+    for (const b of $$('[data-override-att]', view)) {
+      b.onclick = () => {
+        const appId = Number(b.dataset.overrideAtt);
+        const mode = b.dataset.mode;
+        const a = applications.find((x) => x.id === appId);
+        if (!a) return;
+        const defaultIn = a.checkin_at ? toLocalInput(a.checkin_at) : (mode === 'checkin' ? toLocalInput(new Date().toISOString()) : '');
+        const defaultOut = a.checkout_at ? toLocalInput(a.checkout_at) : (mode === 'checkout' ? toLocalInput(new Date().toISOString()) : '');
+        const m = modal(html`
+          <h2>Approve / Edit Attendance</h2>
+          <p class="muted">Manual override for <b>${a.name}</b> (use if crew had GPS, battery, or browser issues).</p>
+          <form id="att-override-form" class="form">
+            <label class="field">
+              <span class="label">Check-In Time</span>
+              <input type="datetime-local" name="checkin_at" value="${defaultIn}">
+            </label>
+            <label class="field">
+              <span class="label">Check-Out Time</span>
+              <input type="datetime-local" name="checkout_at" value="${defaultOut}">
+            </label>
+            <label class="tap-check-row" style="margin-top:4px;">
+              <input type="checkbox" name="briefed" ${a.briefing_checked_in_at || mode === 'checkin' ? 'checked' : ''}>
+              <span>Mark Briefing as Attended</span>
+            </label>
+            <div class="form-actions">
+              <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+              <button type="submit" class="btn btn-primary">Save Attendance</button>
+            </div>
+          </form>
+        `);
+        $('[data-close]', m.el).onclick = () => m.close();
+        $('#att-override-form', m.el).onsubmit = (ev) => {
+          ev.preventDefault();
+          const f = ev.target.elements;
+          busy(ev.submitter, async () => {
+            await api(`/api/admin/applications/${appId}/override-attendance`, {
+              method: 'POST',
+              body: {
+                checkin_at: f.checkin_at.value ? new Date(f.checkin_at.value).toISOString() : null,
+                checkout_at: f.checkout_at.value ? new Date(f.checkout_at.value).toISOString() : null,
+                briefed: f.briefed.checked,
+              },
+            });
+            m.close();
+            toast(`Updated attendance for ${a.name}`);
+            eventManage(view, id);
+          });
+        };
       };
     }
 

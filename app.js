@@ -1662,6 +1662,57 @@ app.post('/api/admin/applications/bulk-paid', need('admin'), route(async (req) =
   return { ok: true, updatedCount: ownedIds.length, paid_at: paidAt };
 }));
 
+// Organiser manual override for Check-In, Check-Out, and Briefing when crew have phone/GPS issues.
+app.post('/api/admin/applications/:id/override-attendance', need('admin'), route(async (req) => {
+  const { app } = await appForAdmin(req);
+  if (app.status !== 'approved') fail(400, 'Only approved crew can have attendance updated.');
+
+  const b = req.body || {};
+  let checkinAt = app.checkin_at;
+  let checkinDist = app.checkin_distance;
+  if (b.checkin_at !== undefined) {
+    if (b.checkin_at) {
+      const d = new Date(b.checkin_at);
+      if (Number.isNaN(d.getTime())) fail(400, 'Invalid check-in time.');
+      checkinAt = d.toISOString();
+      if (checkinDist == null) checkinDist = 0;
+    } else {
+      checkinAt = null;
+      checkinDist = null;
+    }
+  }
+
+  let checkoutAt = app.checkout_at;
+  let checkoutDist = app.checkout_distance;
+  let checkoutOut = app.checkout_outside;
+  if (b.checkout_at !== undefined) {
+    if (b.checkout_at) {
+      const d = new Date(b.checkout_at);
+      if (Number.isNaN(d.getTime())) fail(400, 'Invalid check-out time.');
+      checkoutAt = d.toISOString();
+      if (checkoutDist == null) checkoutDist = 0;
+      checkoutOut = 0;
+    } else {
+      checkoutAt = null;
+      checkoutDist = null;
+      checkoutOut = 0;
+    }
+  }
+
+  let briefedAt = app.briefing_checked_in_at;
+  if (b.briefed === true && !briefedAt) briefedAt = checkinAt || nowIso();
+  else if (b.briefed === false) briefedAt = null;
+
+  await db.run(
+    `UPDATE applications
+     SET checkin_at = ?, checkin_distance = ?, checkout_at = ?, checkout_distance = ?, checkout_outside = ?,
+         briefing_checked_in_at = ?, updated_at = ?
+     WHERE id = ?`,
+    checkinAt, checkinDist, checkoutAt, checkoutDist, checkoutOut, briefedAt, nowIso(), app.id
+  );
+  return { ok: true, checkin_at: checkinAt, checkout_at: checkoutAt, briefing_checked_in_at: briefedAt };
+}));
+
 app.post('/api/admin/applications/:id/rate', need('admin'), route(async (req) => {
   const { app, event } = await appForAdmin(req);
   if (app.status !== 'approved') fail(400, 'You can only rate approved crew.');
