@@ -442,8 +442,8 @@ async function eventForm(view, id) {
           value: e.required_certs || '',
           rows: 2,
         })}
-        <label class="field field-inline"><input type="checkbox" name="open" ${e.status === 'open' ? 'checked' : ''}>
-          <span>Open for applications</span></label>
+        ${id ? html`<label class="field field-inline"><input type="checkbox" name="open" ${e.status === 'open' ? 'checked' : ''}>
+          <span>Open for applications</span></label>` : ''}
       </section>
 
       <section class="card form-section">
@@ -942,7 +942,7 @@ async function eventForm(view, id) {
       end_at: finalEnd,
       slots: finalSlots,
       batch_schedules: JSON.stringify(batchSchedules),
-      status: form.elements.open.checked ? 'open' : 'closed',
+      status: form.elements.open ? (form.elements.open.checked ? 'open' : 'closed') : 'open',
       deduction_rules: JSON.stringify(readDedRows()),
     };
     busy(ev.submitter, async () => {
