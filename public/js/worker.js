@@ -855,7 +855,10 @@ async function shifts(view, { liveMode = false } = {}) {
             ${prevMonthCount ? html`<span class="cal-nav-dot" aria-hidden="true"></span>` : ''}
             ${raw(icons.back)} <span class="cal-nav-text">Prev</span>
           </button>
-          <span class="calendar-month-title">${monthNames[calMonth]} ${calYear}</span>
+          <div style="display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap;">
+            <span class="calendar-month-title">${monthNames[calMonth]} ${calYear}</span>
+            ${!isCurrentMonth || selectedDate ? html`<button type="button" class="btn btn-ghost btn-sm" data-cal-today style="padding:3px 9px;font-size:.75rem;">Today</button>` : ''}
+          </div>
           <button type="button" class="btn btn-ghost btn-sm cal-nav-btn ${futureMonthCount ? 'has-events' : ''}" data-cal-next aria-label="Next month" title="${futureMonthCount ? `${futureMonthCount} upcoming shift(s) ahead` : 'Next month'}">
             <span class="cal-nav-text">Next</span> ${raw(icons.chevronRight)}
             ${futureMonthCount ? html`<span class="cal-nav-badge" aria-hidden="true">${futureMonthCount}</span>` : ''}
@@ -1011,6 +1014,14 @@ async function shifts(view, { liveMode = false } = {}) {
     if (nextBtn) nextBtn.onclick = () => {
       calMonth++;
       if (calMonth > 11) { calMonth = 0; calYear++; }
+      renderDashboard();
+    };
+    const todayBtn = $('[data-cal-today]', view);
+    if (todayBtn) todayBtn.onclick = () => {
+      const t = new Date();
+      calYear = t.getFullYear();
+      calMonth = t.getMonth();
+      selectedDate = null;
       renderDashboard();
     };
     for (const b of $$('[data-cal-date]', view)) {
