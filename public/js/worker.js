@@ -445,17 +445,36 @@ async function shifts(view, { liveMode = false } = {}) {
         <span class="call-time-badge">${raw(icons.clock)} Call Time: ${fmtTime(callTime)} (${callMin} mins prior · unpaid)</span>
         <span>${raw(icons.pin)} ${s.location_name} · <a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">Directions</a></span>
         <span>${raw(icons.cash)} Expected Payout: <b>${money(expectedPay(s))}</b></span>
+        ${s.outfit_head_to_toe || s.dress_code ? html`<span>${raw(icons.shirt)} <b>Outfit:</b> ${s.outfit_head_to_toe || s.dress_code}</span>` : ''}
+        ${s.briefing_required !== 0 ? html`<span>${raw(icons.clock)} <b>Briefing:</b> ${s.briefing_at ? fmtDateTime(s.briefing_at) : `Call Time (${fmtTime(callTime)})`}${s.briefing_note ? ` · ${s.briefing_note}` : ''}</span>` : ''}
+        ${s.description ? html`<span class="small muted" style="line-height:1.4;">${s.description}</span>` : ''}
       </div>
 
-      <div class="compact-status-strip">
-        <span class="chip ${s.briefing_checked_in_at ? 'chip-approved' : 'chip-pending'}">${s.briefing_checked_in_at ? '✓ Briefed' : 'Briefing pending'}</span>
+      <div class="pic-quick-bar" style="margin-top:8px;">
+        <div class="pic-info">
+          <span class="pic-label">PIC</span>
+          <span class="pic-name">${picName}</span>
+        </div>
+        <div class="pic-actions">
+          ${picPhone ? html`
+            <a href="tel:${picPhone}" class="pic-btn">${raw(icons.phone || '')} Call</a>
+            <a href="https://wa.me/${cleanPhone}" target="_blank" rel="noopener" class="pic-btn pic-btn-wa">WhatsApp</a>` : ''}
+          ${s.whatsapp_group_link ? html`<a href="${s.whatsapp_group_link}" target="_blank" rel="noopener" class="pic-btn pic-btn-wa">Group</a>` : ''}
+          <a href="#/shifts/chat/${s.event_id}" class="pic-btn">${raw(icons.chat)} Chat</a>
+        </div>
+      </div>
+
+      <div class="compact-status-strip" style="align-items:center;">
+        ${s.briefing_required === 0 ? '' : s.briefing_checked_in_at
+          ? html`<span class="chip chip-approved">✓ Briefed</span>`
+          : html`<span class="chip chip-pending">Briefing pending</span><button type="button" class="btn btn-warning btn-sm" style="padding:3px 10px;font-size:.76rem;" data-join-briefing="${s.id}">Join Briefing</button>`}
         <span class="chip">Checklist ${doneCount}/${checklistDefs.length}</span>
         ${photoTotal ? html`<span class="chip">Tasks ${photoDone}/${photoTotal}</span>` : ''}
       </div>
 
       ${s.withdrawal_requested ? html`
         <div class="callout callout-warn">
-          <strong>⚠️ Late Withdrawal Requested (&lt;24h):</strong> Awaiting organiser response.
+          <strong>Late Withdrawal Requested (&lt;24h):</strong> Awaiting organiser response.
         </div>` : ''}
 
       ${s.replacement_status ? html`
@@ -469,7 +488,7 @@ async function shifts(view, { liveMode = false } = {}) {
       <div class="shift-action" style="margin-top: 6px; display: flex; flex-direction: column; gap: 8px;">
         ${action}
         <button type="button" class="btn btn-ghost btn-block" data-open-shift="${s.id}">
-          Shift Details, PIC &amp; Tasks ${raw(icons.chevronRight)}
+          Schedule, Tasks &amp; Rules ${raw(icons.chevronRight)}
         </button>
       </div>
     </div>`;
