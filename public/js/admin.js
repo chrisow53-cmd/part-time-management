@@ -1108,24 +1108,25 @@ async function eventManage(view, id) {
     if (!at) return html`<span class="muted">—</span>`;
     const flag = kind === 'checkout' && a.checkout_outside;
     const late = kind === 'checkin' ? lateMinutes(a, e) : 0;
+    const photoUrl = a[`${kind}_photo`];
     return html`<button class="proof" data-proof="${a.id}" data-kind="${kind}">
-      <img src="${a[`${kind}_photo`]}" alt="${kind} photo">
-      <span><b>${fmtTime(at)}${late > 0 ? html` <span class="chip chip-rejected">Late ${late} min</span>` : ''}</b>
+      ${photoUrl ? html`<img src="${photoUrl}" alt="" onerror="this.style.display='none'">` : ''}
+      <span><b>${fmtTime(at)}${late > 0 ? html` <span class="chip chip-rejected">Late ${late}m</span>` : ''}</b>
         <small class="${flag ? 'warn' : ''}">${flag ? raw(icons.warn) : ''}${fmtDistance(a[`${kind}_distance`])} from site</small></span>
     </button>`;
   };
 
   const crewRow = (a) => html`
-    <div class="crew-row" style="flex-wrap: wrap;">
+    <div class="crew-row">
       ${who(a, true)}
       <div class="crew-cell">
         <span class="cell-label">Briefing</span>
         ${a.briefing_checked_in_at
           ? html`<span class="chip chip-approved">✓ In ${fmtTime(a.briefing_checked_in_at)}</span>`
-          : html`<span class="chip chip-rejected">⚠️ Missed</span>`}
-        ${!a.briefing_checked_in_at && !a.checkin_at
-          ? html`<div style="margin-top: 4px;"><button class="btn btn-ghost btn-sm btn-danger-text" data-kick-briefing="${a.id}">Kick for Missing</button></div>`
-          : ''}
+          : html`<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;">
+              <span class="chip chip-rejected">Missed</span>
+              ${!a.checkin_at ? html`<button class="btn btn-ghost btn-sm btn-danger-text" data-kick-briefing="${a.id}">Kick</button>` : ''}
+            </div>`}
       </div>
       <div class="crew-cell"><span class="cell-label">Check in</span>${proof(a, 'checkin')}</div>
       <div class="crew-cell"><span class="cell-label">Check out</span>${proof(a, 'checkout')}</div>
@@ -1142,7 +1143,7 @@ async function eventManage(view, id) {
         ${a.checkin_at && (a.checkout_at || ended)
           ? (a.paid_at
             ? html`<span class="chip chip-approved">Paid ${fmtDate(a.paid_at)}</span><button class="link-btn small" data-undo-paid="${a.id}">Undo</button>`
-            : html`<button class="btn btn-primary btn-sm" data-mark-paid="${a.id}">Approve Paid</button>`)
+            : html`<button class="btn btn-primary btn-sm" data-mark-paid="${a.id}">Mark Paid</button>`)
           : ''}
         <a href="#/crew/${a.worker_id}" class="btn btn-ghost btn-sm" title="View full work &amp; rating history">History</a>
       </div>
@@ -1538,13 +1539,24 @@ async function eventManage(view, id) {
       ${renderAuditTable()}
 
       <!-- Unified Organiser Crew Card & Instant Vetting -->
-      <h2 class="section-title">Crew &amp; Applicants <span class="count">${applications.length} total</span></h2>
+      <div class="row-between" style="align-items:center;gap:10px;flex-wrap:wrap;margin-top:22px;margin-bottom:10px;">
+        <h2 class="section-title" style="margin:0;">Crew &amp; Applicants <span class="count">${applications.length} total</span></h2>
+        ${(e.batches || 1) > 1 ? html`
+          <select id="crew-batch-select" style="width:auto;min-width:140px;padding:6px 10px;font-size:.84rem;">
+            <option value="all" ${currentBatchFilter === 'all' ? 'selected' : ''}>All Batches</option>
+            ${Array.from({ length: e.batches || 1 }, (_, i) => i + 1).map((bNum) => {
+              const bInfo = batchList.find((x) => Number(x.batch) === bNum);
+              const bCrewCount = crew.filter((a) => Number(a.batch_number || 1) === bNum).length;
+              return html`<option value="${bNum}" ${currentBatchFilter === String(bNum) ? 'selected' : ''}>${bInfo?.label || `Batch ${bNum}`} (${bCrewCount}${bInfo?.slots ? `/${bInfo.slots}` : ''})</option>`;
+            })}
+          </select>` : ''}
+      </div>
       <div class="crew-filter-bar">
         <button type="button" class="crew-filter-btn ${currentCrewFilter === 'all' ? 'active' : ''}" data-crew-tab="all">
           All <span class="crew-filter-badge">${applications.length}</span>
         </button>
         <button type="button" class="crew-filter-btn ${currentCrewFilter === 'approved' ? 'active' : ''}" data-crew-tab="approved">
-          Approved Crew <span class="crew-filter-badge">${crew.length}/${e.slots}</span>
+          Approved <span class="crew-filter-badge">${crew.length}/${e.slots}</span>
         </button>
         <button type="button" class="crew-filter-btn ${currentCrewFilter === 'pending' ? 'active' : ''}" data-crew-tab="pending">
           Applicants <span class="crew-filter-badge">${pending.length}</span>
@@ -1556,20 +1568,6 @@ async function eventManage(view, id) {
           Substitutes <span class="crew-filter-badge">${substitutes.length}</span>
         </button>
       </div>
-      ${(e.batches || 1) > 1 ? html`
-        <div class="crew-filter-bar" style="margin-top:8px;">
-          <button type="button" class="crew-filter-btn ${currentBatchFilter === 'all' ? 'active' : ''}" data-batch-tab="all">
-            All Batches
-          </button>
-          ${Array.from({ length: e.batches || 1 }, (_, i) => i + 1).map((bNum) => {
-            const bInfo = batchList.find((x) => Number(x.batch) === bNum);
-            const bCrewCount = crew.filter((a) => Number(a.batch_number || 1) === bNum).length;
-            return html`
-              <button type="button" class="crew-filter-btn ${currentBatchFilter === String(bNum) ? 'active' : ''}" data-batch-tab="${bNum}">
-                ${bInfo?.label || `Batch ${bNum}`} <span class="crew-filter-badge">${bCrewCount}${bInfo?.slots ? `/${bInfo.slots}` : ''}</span>
-              </button>`;
-          })}
-        </div>` : ''}
 
       <div id="crew-list-container">
         ${renderCrewListByFilter()}
@@ -1624,9 +1622,10 @@ async function eventManage(view, id) {
         drawPage();
       };
     }
-    for (const b of $$('[data-batch-tab]', view)) {
-      b.onclick = () => {
-        currentBatchFilter = b.dataset.batchTab;
+    const batchSel = $('#crew-batch-select', view);
+    if (batchSel) {
+      batchSel.onchange = () => {
+        currentBatchFilter = batchSel.value;
         drawPage();
       };
     }
