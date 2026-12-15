@@ -2521,6 +2521,25 @@ select.input-locked {
   font-size: 0.88rem;
 }
 
+.payouts-bulk-bar > span {
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .payouts-bulk-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .payouts-bulk-bar .row {
+    width: 100%;
+    display: flex;
+    gap: 8px;
+  }
+  .payouts-bulk-bar .row .btn-primary {
+    flex: 1;
+  }
+}
+
 .payouts-table th.chk-col,
 .payouts-table td.chk-col {
   width: 36px;
