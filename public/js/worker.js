@@ -852,7 +852,7 @@ async function shifts(view, { liveMode = false } = {}) {
       <div class="calendar-card" role="region" aria-label="Shift Calendar">
         <div class="calendar-nav">
           <button type="button" class="btn btn-ghost btn-sm cal-nav-btn ${prevMonthCount ? 'has-events' : ''}" data-cal-prev aria-label="Previous month" title="${prevMonthCount ? `${prevMonthCount} shift(s) in earlier months` : 'Previous month'}">
-            ${prevMonthCount ? html`<span class="cal-nav-dot" aria-hidden="true"></span>` : ''}
+            ${prevMonthCount ? html`<span class="cal-nav-badge" aria-hidden="true">${prevMonthCount}</span>` : ''}
             ${raw(icons.back)} <span class="cal-nav-text">Prev</span>
           </button>
           <span class="calendar-month-title">${monthNames[calMonth]} ${calYear}</span>
