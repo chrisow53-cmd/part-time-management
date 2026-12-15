@@ -2052,11 +2052,11 @@ app.get('/api/admin/unpaid-payouts/export.xls', need('admin'), async (req, res, 
       <Row ss:Height="24">
         <Cell ss:StyleID="Header"><Data ss:Type="String">Name</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Bank Details</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Final Payout (RM)</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Event</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Date &amp; Time</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Work Done</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Adjustments (RM)</Data></Cell>
-        <Cell ss:StyleID="Header"><Data ss:Type="String">Final Payout (RM)</Data></Cell>
       </Row>
     `];
 
@@ -2074,11 +2074,11 @@ app.get('/api/admin/unpaid-payouts/export.xls', need('admin'), async (req, res, 
         <Row ss:Height="20">
           <Cell><Data ss:Type="String">${escXml(c.worker_name)}</Data></Cell>
           <Cell><Data ss:Type="String">${escXml(c.bank_summary)}</Data></Cell>
+          <Cell><Data ss:Type="Number">${c.final_amount}</Data></Cell>
           <Cell><Data ss:Type="String">${escXml(c.event_title)}${c.chosen_roles ? ` (${escXml(c.chosen_roles)})` : ''}</Data></Cell>
           <Cell><Data ss:Type="String">${escXml(when)}</Data></Cell>
           <Cell><Data ss:Type="String">${escXml(workParts.join(' · '))}</Data></Cell>
           <Cell><Data ss:Type="Number">${adj}</Data></Cell>
-          <Cell><Data ss:Type="Number">${c.final_amount}</Data></Cell>
         </Row>
       `);
     }
@@ -2099,11 +2099,11 @@ app.get('/api/admin/unpaid-payouts/export.xls', need('admin'), async (req, res, 
   <Table>
    <Column ss:Width="160"/>
    <Column ss:Width="240"/>
+   <Column ss:Width="120"/>
    <Column ss:Width="180"/>
    <Column ss:Width="170"/>
    <Column ss:Width="260"/>
    <Column ss:Width="110"/>
-   <Column ss:Width="120"/>
    ${rowsXml.join('\n')}
   </Table>
  </Worksheet>

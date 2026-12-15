@@ -113,10 +113,10 @@ async function payoutsPage(view) {
                 <th class="chk-col"><input type="checkbox" id="payout-select-all" ${allSelected ? 'checked' : ''} aria-label="Select all"></th>
                 <th>Name</th>
                 <th>Bank Details</th>
+                <th class="num">Final Payout</th>
                 <th>Event</th>
                 <th>When</th>
                 <th>Work Done</th>
-                <th class="num">Amount</th>
                 <th>Action</th>
               </tr>
             </thead>
@@ -140,6 +140,10 @@ async function payoutsPage(view) {
                         <div class="small muted">${item.bank_account_name}</div>
                       ` : html`<span class="warn small">Missing bank details</span>`}
                     </td>
+                    <td class="num">
+                      <b>${money(item.final_amount)}</b>
+                      ${adj !== 0 ? html`<div class="small ${adj < 0 ? 'warn' : 'checked'}">${adj > 0 ? `+${money(adj)}` : `−${money(Math.abs(adj))}`}</div>` : ''}
+                    </td>
                     <td>
                       <a href="#/events/${item.event_id}" class="payout-event-link">${item.event_title}</a>
                     </td>
@@ -156,10 +160,6 @@ async function payoutsPage(view) {
                         <span class="small muted">Checklist ${item.checklist_done}/${item.checklist_total}${item.tasks_total ? ` · Tasks ${item.tasks_done}/${item.tasks_total}` : ''}</span>
                         ${item.tallies.length ? html`<span class="small muted">${item.tallies.join(' · ')}</span>` : ''}
                       </div>
-                    </td>
-                    <td class="num">
-                      <b>${money(item.final_amount)}</b>
-                      ${adj !== 0 ? html`<div class="small ${adj < 0 ? 'warn' : 'checked'}">${adj > 0 ? `+${money(adj)}` : `−${money(Math.abs(adj))}`}</div>` : ''}
                     </td>
                     <td>
                       <button type="button" class="btn btn-primary btn-sm" data-mark-paid="${item.application_id}" data-worker="${item.worker_name}">Mark Paid</button>
