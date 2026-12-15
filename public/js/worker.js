@@ -2190,7 +2190,7 @@ async function profile(view) {
         </label>
       </section>
 
-      <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit">${first ? 'Save &amp; Continue' : 'Save Changes'}</button></div>
+      <div class="form-actions"><button class="btn btn-primary btn-lg" type="submit">${first ? 'Save & Continue' : 'Save Changes'}</button></div>
     </form>`);
 
   const pf = $('#pf');
