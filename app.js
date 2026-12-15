@@ -301,8 +301,9 @@ app.get('/api/me', route(async (req) => {
       out.stats.avgScore10 = null;
     }
     const opensThresholdIso = new Date(Date.now() + CHECKIN_OPENS_MIN * 6e4).toISOString();
+    const nowMs = Date.now();
     const nowIsoStr = nowIso();
-    out.liveShift = await db.get(`
+    const liveCandidates = await db.all(`
       SELECT a.id, a.event_id, a.checkin_at, e.title, e.start_at, e.end_at
       FROM applications a
       JOIN events e ON e.id = a.event_id
@@ -314,8 +315,8 @@ app.get('/api/me', route(async (req) => {
           OR (e.start_at <= ? AND e.end_at >= ?)
         )
       ORDER BY (a.checkin_at IS NOT NULL) DESC, e.start_at ASC
-      LIMIT 1
-    `, req.user.id, opensThresholdIso, nowIsoStr) || null;
+    `, req.user.id, opensThresholdIso, nowIsoStr);
+    out.liveShift = liveCandidates.find((r) => nowMs <= checkoutCutoffMs(r.end_at)) || null;
   }
   return out;
 }));
@@ -1087,10 +1088,18 @@ app.post('/api/applications/:id/checkin', need('worker'), route(async (req) => {
   return { ok: true, distance: dist };
 }));
 
+function checkoutCutoffMs(endIso) {
+  const ymd = new Date(endIso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
+  return new Date(`${ymd}T23:59:59.999+08:00`).getTime();
+}
+
 app.post('/api/applications/:id/checkout', need('worker'), route(async (req) => {
   const app = await ownApplication(req);
   if (!app.checkin_at) fail(400, 'You need to check in first.');
   if (app.checkout_at) fail(400, 'You have already checked out.');
+  if (Date.now() > checkoutCutoffMs(app.end_at)) {
+    fail(400, 'Self check-out closed at 11:59 pm on the event day. Please ask the organiser to update your check-out.');
+  }
   const fix = readFix(req.body);
   const dist = distanceMeters(fix.lat, fix.lng, app.lat, app.lng);
   const outside = dist > app.radius_m + Math.min(fix.accuracy, 100) ? 1 : 0;

@@ -310,6 +310,10 @@ async function shifts(view, { liveMode = false } = {}) {
   const all = data.shifts || [];
   const now = Date.now();
   const opensMs = state.meta.checkinOpensMin * 6e4;
+  const checkoutCutoffMs = (endIso) => {
+    const ymd = new Date(endIso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
+    return new Date(`${ymd}T23:59:59.999+08:00`).getTime();
+  };
   const active = all.filter((s) => s.status === 'approved' && !s.checkout_at && new Date(s.end_at) > now)
     .sort((a, b) => new Date(a.start_at) - new Date(b.start_at));
   const waiting = all.filter((s) => s.status === 'pending' && new Date(s.end_at) > now);
@@ -536,7 +540,9 @@ async function shifts(view, { liveMode = false } = {}) {
       : (now >= opens ? 'Check in first to unlock' : `Unlocks after Check-In (${relTime(new Date(opens).toISOString())})`);
 
     let action;
-    if (s.checkin_at) {
+    if (s.checkin_at && now > checkoutCutoffMs(s.end_at)) {
+      action = html`<button class="btn btn-ghost btn-block" disabled>Check-out closed (11:59 pm)</button>`;
+    } else if (s.checkin_at) {
       action = html`<button class="btn btn-primary btn-lg btn-block" data-out="${s.id}">${raw(icons.camera)} Check out</button>`;
     } else if (now >= opens) {
       action = html`<button class="btn btn-primary btn-lg btn-block" data-in="${s.id}">${raw(icons.camera)} Check in</button>`;
@@ -1123,6 +1129,7 @@ async function shifts(view, { liveMode = false } = {}) {
 
   if (liveMode) {
     const liveObj = all.find((s) => s.status === 'approved' && !s.checkout_at
+      && now <= checkoutCutoffMs(s.end_at)
       && (s.checkin_at || (new Date(s.start_at).getTime() - opensMs <= now && new Date(s.end_at).getTime() >= now)));
     if (!liveObj) {
       await refreshMe();
