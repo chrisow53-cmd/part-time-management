@@ -798,12 +798,20 @@ async function shifts(view, { liveMode = false } = {}) {
     const todayDate = today.getDate();
 
     const dayShiftsMap = new Map();
+    let futureMonthCount = 0;
+    let prevMonthCount = 0;
     for (const s of active) {
       const d = new Date(s.start_at);
-      if (d.getFullYear() === calYear && d.getMonth() === calMonth) {
+      const y = d.getFullYear();
+      const m = d.getMonth();
+      if (y === calYear && m === calMonth) {
         const day = d.getDate();
         if (!dayShiftsMap.has(day)) dayShiftsMap.set(day, []);
         dayShiftsMap.get(day).push(s);
+      } else if (y > calYear || (y === calYear && m > calMonth)) {
+        futureMonthCount++;
+      } else {
+        prevMonthCount++;
       }
     }
 
@@ -843,12 +851,14 @@ async function shifts(view, { liveMode = false } = {}) {
     return html`
       <div class="calendar-card" role="region" aria-label="Shift Calendar">
         <div class="calendar-nav">
-          <button type="button" class="btn btn-ghost btn-sm cal-nav-btn" data-cal-prev aria-label="Previous month">
+          <button type="button" class="btn btn-ghost btn-sm cal-nav-btn ${prevMonthCount ? 'has-events' : ''}" data-cal-prev aria-label="Previous month" title="${prevMonthCount ? `${prevMonthCount} shift(s) in earlier months` : 'Previous month'}">
+            ${prevMonthCount ? html`<span class="cal-nav-dot" aria-hidden="true"></span>` : ''}
             ${raw(icons.back)} <span class="cal-nav-text">Prev</span>
           </button>
           <span class="calendar-month-title">${monthNames[calMonth]} ${calYear}</span>
-          <button type="button" class="btn btn-ghost btn-sm cal-nav-btn" data-cal-next aria-label="Next month">
+          <button type="button" class="btn btn-ghost btn-sm cal-nav-btn ${futureMonthCount ? 'has-events' : ''}" data-cal-next aria-label="Next month" title="${futureMonthCount ? `${futureMonthCount} upcoming shift(s) ahead` : 'Next month'}">
             <span class="cal-nav-text">Next</span> ${raw(icons.chevronRight)}
+            ${futureMonthCount ? html`<span class="cal-nav-badge" aria-hidden="true">${futureMonthCount}</span>` : ''}
           </button>
         </div>
         <div class="calendar-grid" role="grid">

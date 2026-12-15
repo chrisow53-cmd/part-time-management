@@ -2577,3 +2577,32 @@ select.input-locked {
 .payouts-table tbody tr.is-selected {
   background: rgba(13, 148, 136, 0.06);
 }
+
+/* ---------- Calendar Month Event Indicators ---------- */
+.cal-nav-btn.has-events {
+  position: relative;
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.cal-nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cal-nav-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  flex-shrink: 0;
+}
