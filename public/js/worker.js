@@ -2,7 +2,7 @@ import {
   state, api, html, raw, mount, $, $$, busy, toast, modal, confirmDialog, icons,
   fmtRange, fmtDateTime, fmtTime, fmtDate, payLabel, money, fmtDistance, relTime,
   rankBadge, rankByKey, stars, avatar, statusChip, empty,
-  fileToDataUrl, compressImage, getPosition, distanceMeters, tagChips, termsBlock, payDueDate, splitTags, tagMatches,
+  fileToDataUrl, compressImage, getPosition, gpsErrorGuideHtml, distanceMeters, tagChips, termsBlock, payDueDate, splitTags, tagMatches,
   taskDueLabel, taskDueAt, taskLate,
   expectedPay, shiftHours, fmtHours, payEstimate, bindPayEstimate,
   imageLightbox, textareaWithChips,
@@ -1860,24 +1860,29 @@ function proofFlow(s, kind, onDone, earlyReason) {
   };
   bindSelfieInput();
 
+  const showGpsError = (e) => {
+    statusEl.className = 'live-gps-status locked';
+    statusText.innerHTML = gpsErrorGuideHtml(e);
+  };
+
   if (navigator.geolocation?.watchPosition) {
     watchId = navigator.geolocation.watchPosition(
       (pos) => updateLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-      (err) => {
-        getPosition().then(updateLocation).catch((e) => {
-          statusText.textContent = e.message;
-        });
+      () => {
+        getPosition().then(updateLocation).catch(showGpsError);
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   } else {
-    getPosition().then(updateLocation).catch((e) => {
-      statusText.textContent = e.message;
-    });
+    getPosition().then(updateLocation).catch(showGpsError);
   }
 
   $('#gps-refresh', m.el).onclick = () => {
-    getPosition().then(updateLocation).catch((e) => toast(e.message, 'error'));
+    statusText.textContent = 'Refreshing GPS location...';
+    getPosition().then(updateLocation).catch((e) => {
+      showGpsError(e);
+      toast(e.message, 'error');
+    });
   };
 
   submit.onclick = () => busy(submit, async () => {

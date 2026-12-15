@@ -480,15 +480,43 @@ export async function compressImage(file, max = 1280, quality = 0.82) {
 // ---- GPS ----
 export function getPosition() {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('This device cannot share its location.'));
+    if (!navigator.geolocation) return reject(Object.assign(new Error('This device cannot share its location.'), { code: 0 }));
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
-      (e) => reject(new Error(e.code === 1
-        ? 'Location permission is blocked. Allow location for this site in your browser settings.'
-        : 'Could not get your location. Move to an open area and try again.')),
+      (e) => {
+        const msg = e.code === 1
+          ? 'Location permission is blocked. Allow location for this site in your browser settings.'
+          : 'Could not get your location. Move to an open area and try again.';
+        reject(Object.assign(new Error(msg), { code: e.code }));
+      },
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
     );
   });
+}
+
+export function gpsErrorGuideHtml(err) {
+  const ua = navigator.userAgent || '';
+  if (typeof window !== 'undefined' && window.isSecureContext === false) {
+    return '<b>HTTPS Required:</b> iPhone/Android blocks GPS on <code>http://</code> links. Open the <code>https://</code> site instead.';
+  }
+  if (/WhatsApp|FBAN|FBAV|Instagram|Line|MicroMessenger|Telegram/i.test(ua)) {
+    return '<b>In-App Browser Blocked GPS:</b> Tap the menu (••• or Share) → <b>Open in Safari / Chrome</b>, then tap <b>Refresh GPS</b>.';
+  }
+  if (err?.code === 1) {
+    if (/iPad|iPhone|iPod/.test(ua)) {
+      return `<b>Location Blocked on iPhone:</b>
+        <div class="small" style="margin-top:4px;line-height:1.45;">
+          1. Tap <b>aA</b> in Safari address bar → <b>Website Settings → Location → Allow</b><br>
+          2. Check <b>iPhone Settings → Privacy &amp; Security → Location Services → Safari Websites → While Using</b> (turn <b>Precise Location</b> ON)<br>
+          Then tap <b>Refresh GPS</b>.
+        </div>`;
+    }
+    return `<b>Location Blocked:</b>
+      <div class="small" style="margin-top:4px;line-height:1.45;">
+        Tap the <b>lock / settings icon</b> in the address bar → <b>Permissions → Location → Allow</b> (and ensure GPS is ON), then tap <b>Refresh GPS</b>.
+      </div>`;
+  }
+  return '<b>Weak GPS Signal:</b> Move near a window or entrance and tap <b>Refresh GPS</b>.';
 }
 
 export function distanceMeters(lat1, lng1, lat2, lng2) {
