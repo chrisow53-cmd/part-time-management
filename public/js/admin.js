@@ -472,17 +472,22 @@ async function eventForm(view, id) {
           <span class="hint">Simple tap-to-complete tasks for crew during their shift.</span>
         </label>
 
-        <label class="field"><span class="label">Quantity Reporting Targets (comma-separated, e.g. Flyers Given, Samples Handed, Visitors)</span>
-          <input name="quantity_targets" value="${(() => {
-            try {
-              if (typeof e.quantity_targets === 'string' && e.quantity_targets.startsWith('[')) {
-                return JSON.parse(e.quantity_targets).map((q) => q.name || q).join(', ');
-              }
-            } catch {}
-            return e.quantity_targets || '';
-          })()}" placeholder="e.g. Flyers Distributed, Samples Handed Out, Customer Leads">
-          <span class="hint">Part-timers will have live counter buttons on their dashboard to report these numbers.</span>
-        </label>
+        <div class="field">
+          <span class="label">Quantity Reporting Targets <small class="muted">(optional)</small></span>
+          <div class="tag-pick" id="qty-preset-bar">
+            ${['Flyers Distributed', 'Samples Handed Out', 'Customer Leads'].map((qName) => html`
+              <button type="button" class="btn btn-ghost btn-sm" data-qty-preset="${qName}">+ ${qName}</button>
+            `)}
+            <button type="button" class="btn btn-ghost btn-sm" id="qty-other-toggle">+ Other</button>
+          </div>
+          <div class="add-row" id="qty-other-row" hidden style="margin-top:4px;">
+            <input id="qty-other-name" placeholder="Describe item (e.g. Booth Visitors, Redemptions)">
+            <input id="qty-other-target" type="number" min="1" placeholder="Out of (opt.)" style="max-width:120px;">
+            <button type="button" class="btn btn-ghost btn-sm" id="qty-other-add">Add</button>
+          </div>
+          <div id="qty-targets-list" style="display:flex;flex-direction:column;gap:8px;margin-top:4px;"></div>
+          <span class="hint">Choose items crew will count during the shift, with an optional target (e.g. out of 500).</span>
+        </div>
       </section>
 
       <section class="card form-section">
@@ -595,6 +600,80 @@ async function eventForm(view, id) {
   const briefFields = $('#briefing-fields', form);
   if (briefCb && briefFields) {
     briefCb.onchange = () => { briefFields.hidden = !briefCb.checked; };
+  }
+
+  let qtyTargetsList = [];
+  try {
+    const parsedQty = typeof e.quantity_targets === 'string'
+      ? JSON.parse(e.quantity_targets || '[]')
+      : (Array.isArray(e.quantity_targets) ? e.quantity_targets : []);
+    qtyTargetsList = parsedQty.map((q) => (typeof q === 'string'
+      ? { name: q, target: null }
+      : { name: q?.name || q?.label || '', target: q?.target ? Number(q.target) : null })).filter((q) => q.name);
+  } catch { qtyTargetsList = []; }
+
+  const renderQtyTargets = () => {
+    const box = $('#qty-targets-list', form);
+    if (!box) return;
+    mount(box, qtyTargetsList.length ? qtyTargetsList.map((q, idx) => html`
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);flex-wrap:wrap;">
+        <b style="flex:1;min-width:140px;">${q.name}</b>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:.82rem;" class="muted">
+          <span>Out of:</span>
+          <input type="number" min="1" data-qty-target-idx="${idx}" value="${q.target || ''}" placeholder="No limit" style="width:95px;padding:4px 8px;font-size:.82rem;">
+        </label>
+        <button type="button" class="btn btn-ghost btn-sm" data-rm-qty="${idx}" title="Remove">×</button>
+      </div>`) : html`<span class="muted small">No quantity targets selected (defaults will be used if empty).</span>`);
+
+    for (const inp of $$('[data-qty-target-idx]', box)) {
+      inp.oninput = () => {
+        const idx = Number(inp.dataset.qtyTargetIdx);
+        qtyTargetsList[idx].target = inp.value ? Math.max(1, Number(inp.value)) : null;
+      };
+    }
+    for (const rb of $$('[data-rm-qty]', box)) {
+      rb.onclick = () => {
+        qtyTargetsList.splice(Number(rb.dataset.rmQty), 1);
+        renderQtyTargets();
+      };
+    }
+  };
+  renderQtyTargets();
+
+  for (const pb of $$('[data-qty-preset]', form)) {
+    pb.onclick = () => {
+      const name = pb.dataset.qtyPreset;
+      if (qtyTargetsList.some((q) => q.name.toLowerCase() === name.toLowerCase())) {
+        return toast(`"${name}" is already added.`);
+      }
+      qtyTargetsList.push({ name, target: null });
+      renderQtyTargets();
+    };
+  }
+  const otherToggle = $('#qty-other-toggle', form);
+  const otherRow = $('#qty-other-row', form);
+  if (otherToggle && otherRow) {
+    otherToggle.onclick = () => {
+      otherRow.hidden = !otherRow.hidden;
+      if (!otherRow.hidden) $('#qty-other-name', form)?.focus();
+    };
+  }
+  const otherAddBtn = $('#qty-other-add', form);
+  if (otherAddBtn) {
+    otherAddBtn.onclick = () => {
+      const nameIn = $('#qty-other-name', form);
+      const targetIn = $('#qty-other-target', form);
+      const name = nameIn?.value?.trim();
+      if (!name) return toast('Enter a description for the item.', 'error');
+      if (qtyTargetsList.some((q) => q.name.toLowerCase() === name.toLowerCase())) {
+        return toast(`"${name}" is already added.`);
+      }
+      const target = targetIn?.value ? Math.max(1, Number(targetIn.value)) : null;
+      qtyTargetsList.push({ name, target });
+      nameIn.value = '';
+      if (targetIn) targetIn.value = '';
+      renderQtyTargets();
+    };
   }
 
   const queuedTasks = [];
@@ -899,9 +978,8 @@ async function eventForm(view, id) {
     const rawChecklists = form.elements.checklists ? form.elements.checklists.value.trim() : '';
     const checklistsList = rawChecklists ? rawChecklists.split('\n').map((s) => s.trim()).filter(Boolean) : [];
 
-    // Parse quantity targets
-    const rawQty = form.elements.quantity_targets ? form.elements.quantity_targets.value.trim() : '';
-    const qtyList = rawQty ? rawQty.split(',').map((s) => ({ name: s.trim() })).filter((q) => q.name) : [];
+    // Quantity targets list
+    const qtyList = qtyTargetsList.map((q) => ({ name: q.name, ...(q.target ? { target: q.target } : {}) }));
 
     const batchCount = Number(f.batches) || 1;
     let batchSchedules = [];

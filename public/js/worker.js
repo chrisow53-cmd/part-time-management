@@ -404,7 +404,9 @@ async function shifts(view, { liveMode = false } = {}) {
     let quantityTargets = [];
     try { quantityTargets = typeof s.quantity_targets === 'string' ? JSON.parse(s.quantity_targets || '[]') : (s.quantity_targets || []); } catch { quantityTargets = []; }
     if (!quantityTargets.length) quantityTargets = ['Flyers Distributed', 'Samples Given', 'Customer Inquiries'];
-    quantityTargets = quantityTargets.map((q) => (typeof q === 'string' ? q : (q?.label || q?.name || q?.title || 'Item')));
+    quantityTargets = quantityTargets.map((q) => (typeof q === 'string'
+      ? { name: q, target: null }
+      : { name: q?.label || q?.name || q?.title || 'Item', target: q?.target ? Number(q.target) : null }));
     const myQtys = s.my_quantities || {};
     const shiftLiveActive = Boolean(s.checkin_at && !s.checkout_at);
     const lockHint = s.checkout_at
@@ -551,7 +553,9 @@ async function shifts(view, { liveMode = false } = {}) {
     let quantityTargets = [];
     try { quantityTargets = typeof s.quantity_targets === 'string' ? JSON.parse(s.quantity_targets || '[]') : (s.quantity_targets || []); } catch { quantityTargets = []; }
     if (!quantityTargets.length) quantityTargets = ['Flyers Distributed', 'Samples Given', 'Customer Inquiries'];
-    quantityTargets = quantityTargets.map((q) => (typeof q === 'string' ? q : (q?.label || q?.name || q?.title || 'Item')));
+    quantityTargets = quantityTargets.map((q) => (typeof q === 'string'
+      ? { name: q, target: null }
+      : { name: q?.label || q?.name || q?.title || 'Item', target: q?.target ? Number(q.target) : null }));
     const myQtys = s.my_quantities || {};
     const shiftLiveActive = Boolean(s.checkin_at && !s.checkout_at);
     const lockHint = s.checkout_at
@@ -716,12 +720,12 @@ async function shifts(view, { liveMode = false } = {}) {
                 <p class="small muted" style="margin:6px 0 4px;display:flex;align-items:center;gap:6px;">${raw(icons.lock)} ${lockHint}</p>
               ` : ''}
               <div class="quantity-tally-list" style="${!shiftLiveActive && !s.checkout_at ? 'opacity:0.55;' : ''}">
-                ${quantityTargets.map((qName) => {
-                  const val = myQtys[qName] || 0;
+                ${quantityTargets.map((q) => {
+                  const val = myQtys[q.name] || 0;
                   return html`
                     <div class="quantity-tally-chip">
-                      <span>${qName}:</span>
-                      <b>${val}</b>
+                      <span>${q.name}:</span>
+                      <b>${val}${q.target ? html` <small class="muted" style="font-weight:500;">/ ${q.target}</small>` : ''}</b>
                     </div>`;
                 })}
               </div>
@@ -1394,23 +1398,29 @@ function earlyCheckoutConfirm(s, onProceed) {
 
 /** Quantity Reporting Modal for Crew */
 function quantityReportModal(s, reload) {
-  let targets = [];
-  try { targets = typeof s.quantity_targets === 'string' ? JSON.parse(s.quantity_targets || '[]') : (s.quantity_targets || []); } catch { targets = []; }
-  if (!targets.length) targets = ['Flyers Distributed', 'Samples Given', 'Customer Inquiries'];
-  targets = targets.map((t) => (typeof t === 'string' ? t : (t?.label || t?.name || t?.title || 'Item')));
+  let rawTargets = [];
+  try { rawTargets = typeof s.quantity_targets === 'string' ? JSON.parse(s.quantity_targets || '[]') : (s.quantity_targets || []); } catch { rawTargets = []; }
+  if (!rawTargets.length) rawTargets = ['Flyers Distributed', 'Samples Given', 'Customer Inquiries'];
+  const targets = rawTargets.map((t) => (typeof t === 'string'
+    ? { name: t, target: null }
+    : { name: t?.label || t?.name || t?.title || 'Item', target: t?.target ? Number(t.target) : null }));
+  const myQtys = s.my_quantities || {};
 
   const m = modal(html`
-    <h2>📊 Report Live Quantity</h2>
-    <p class="muted">Log your shift tallies and counts for <b>${s.title}</b>.</p>
+    <h2>Log Quantity</h2>
+    <p class="muted">Add to your shift tally for <b>${s.title}</b>.</p>
     <form id="qty-form" class="form">
       <label class="field">
         <span class="label">Item / Task Category *</span>
         <select name="item_name" required>
-          ${targets.map((t) => html`<option value="${t}">${t}</option>`)}
+          ${targets.map((t) => {
+            const cur = myQtys[t.name] || 0;
+            return html`<option value="${t.name}">${t.name} (Current: ${cur}${t.target ? ` / ${t.target}` : ''})</option>`;
+          })}
         </select>
       </label>
       <label class="field">
-        <span class="label">Count / Quantity *</span>
+        <span class="label">Add to Count (+) *</span>
         <div class="quantity-input-row">
           <input name="count" type="number" min="1" step="1" required value="10" style="font-size: 1.1rem; font-weight: 700;">
           <div class="row" style="gap: 4px;">
@@ -1421,23 +1431,43 @@ function quantityReportModal(s, reload) {
           </div>
         </div>
       </label>
+      <div id="qty-preview-box" style="padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);font-size:.88rem;"></div>
       <label class="field">
-        <span class="label">Note / Location details (optional)</span>
+        <span class="label">Note / Location details <small class="muted">(optional)</small></span>
         <input name="note" placeholder="e.g. Batch near Main Entrance, 2:30 PM">
       </label>
       <div class="form-actions" style="margin-top: 16px;">
         <button type="button" class="btn btn-ghost" id="qty-close">Cancel</button>
-        <button type="submit" class="btn btn-primary">Submit Count</button>
+        <button type="submit" class="btn btn-primary" id="qty-submit-btn">+ Add 10</button>
       </div>
     </form>
   `);
 
   $('#qty-close', m.el).onclick = () => m.close();
+  const selIn = $('select[name=item_name]', m.el);
   const countIn = $('input[name=count]', m.el);
+  const previewBox = $('#qty-preview-box', m.el);
+  const submitBtn = $('#qty-submit-btn', m.el);
+
+  const updatePreview = () => {
+    const selectedName = selIn.value;
+    const tObj = targets.find((t) => t.name === selectedName);
+    const cur = Number(myQtys[selectedName] || 0);
+    const add = Math.max(0, Number(countIn.value) || 0);
+    const nextTotal = cur + add;
+    const capHtml = tObj?.target ? ` <span class="muted">/ ${tObj.target}</span>` : '';
+    previewBox.innerHTML = `Current: <b>${cur}</b> &nbsp;+&nbsp; Adding: <b>${add}</b> &nbsp;→&nbsp; New Total: <b style="color:var(--brand);">${nextTotal}</b>${capHtml}`;
+    submitBtn.textContent = `+ Add ${add} (Total: ${nextTotal})`;
+  };
+  updatePreview();
+
+  selIn.onchange = updatePreview;
+  countIn.oninput = updatePreview;
   for (const b of $$('[data-add-q]', m.el)) {
     b.onclick = () => {
       const cur = Number(countIn.value) || 0;
       countIn.value = cur + Number(b.dataset.addQ);
+      updatePreview();
     };
   }
 
