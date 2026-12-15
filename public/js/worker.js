@@ -855,10 +855,7 @@ async function shifts(view, { liveMode = false } = {}) {
             ${prevMonthCount ? html`<span class="cal-nav-dot" aria-hidden="true"></span>` : ''}
             ${raw(icons.back)} <span class="cal-nav-text">Prev</span>
           </button>
-          <div style="display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap;">
-            <span class="calendar-month-title">${monthNames[calMonth]} ${calYear}</span>
-            ${!isCurrentMonth || selectedDate ? html`<button type="button" class="btn btn-ghost btn-sm" data-cal-today style="padding:3px 9px;font-size:.75rem;">Today</button>` : ''}
-          </div>
+          <span class="calendar-month-title">${monthNames[calMonth]} ${calYear}</span>
           <button type="button" class="btn btn-ghost btn-sm cal-nav-btn ${futureMonthCount ? 'has-events' : ''}" data-cal-next aria-label="Next month" title="${futureMonthCount ? `${futureMonthCount} upcoming shift(s) ahead` : 'Next month'}">
             <span class="cal-nav-text">Next</span> ${raw(icons.chevronRight)}
             ${futureMonthCount ? html`<span class="cal-nav-badge" aria-hidden="true">${futureMonthCount}</span>` : ''}
@@ -872,6 +869,8 @@ async function shifts(view, { liveMode = false } = {}) {
   };
 
   const renderDashboard = () => {
+    const todayRef = new Date();
+    const isViewingCurrentMonth = todayRef.getFullYear() === calYear && todayRef.getMonth() === calMonth;
     // Filter active shifts if a calendar date is selected
     const displayedActive = selectedDate
       ? active.filter((s) => dateKey(s.start_at) === selectedDate)
@@ -924,8 +923,9 @@ async function shifts(view, { liveMode = false } = {}) {
 
       <!-- MIDDLE SECTION: Upcoming Schedule (Calendar + Shift List) -->
       <section class="schedule-section">
-        <div class="schedule-header">
-          <h2>Upcoming Schedule</h2>
+        <div class="schedule-header" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <h2 style="margin:0;">Upcoming Schedule</h2>
+          ${!isViewingCurrentMonth || selectedDate ? html`<button type="button" class="btn btn-ghost btn-sm" data-cal-today>Today</button>` : ''}
         </div>
 
         ${renderCalendarWidget()}
