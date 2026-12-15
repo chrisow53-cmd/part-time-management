@@ -2175,13 +2175,13 @@ async function crewList(view) {
     const rows = workers.filter((w) => (!rf || w.stats.rank.key === rf)
       && (!q || [w.name, w.email, w.city].some((s) => s?.toLowerCase().includes(q))));
     mount($('#crew'), rows.length ? rows.map((w, i) => html`
-      <div class="list-row crew-dir" style="flex-wrap:wrap;">
+      <div class="list-row crew-dir">
         <span class="pos">${i + 1}</span>
-        <a href="#/crew/${w.id}" style="display:flex;align-items:center;gap:12px;flex:1;min-width:160px;color:inherit;">
+        <a href="#/crew/${w.id}" class="crew-person-link">
           ${avatar(w.avatar, w.name, 44)}
           <span class="person-text"><b>${w.name}</b><span class="muted">${w.city || 'Profile not completed'}</span></span>
         </a>
-        <div class="row" style="gap:8px;align-items:center;">
+        <div class="crew-rank-ctrl">
           ${rankBadge(w.stats.rank)}
           <select class="rank-override-select" data-set-rank="${w.id}" aria-label="Change rank for ${w.name}" title="Promote or demote rank">
             ${[...ranks].reverse().map((r) => html`<option value="${r.key}" ${w.stats.rank.key === r.key ? 'selected' : ''}>${r.name}</option>`)}
@@ -2190,7 +2190,7 @@ async function crewList(view) {
         </div>
         <span class="dir-stat">${w.stats.avgScore10 ? html`<span class="rating-10-badge">★ ${w.stats.avgScore10.toFixed(1)}/10</span>` : (w.stats.ratedJobs && w.stats.avgStars != null) ? html`${stars(w.stats.avgStars)}<small>${w.stats.avgStars.toFixed(1)} avg</small>` : html`<small class="muted">Unrated</small>`}</span>
         <span class="dir-stat"><b>${w.stats.completed}</b><small>shifts done</small></span>
-        <a href="#/crew/${w.id}" class="btn btn-ghost btn-sm">History</a>
+        <a href="#/crew/${w.id}" class="btn btn-ghost btn-sm crew-hist-btn">History</a>
       </div>`) : html`<p class="muted pad">Nobody matches.</p>`);
 
     for (const sel of $$('[data-set-rank]', $('#crew'))) {
