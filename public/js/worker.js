@@ -1031,11 +1031,12 @@ async function shifts(view, { liveMode = false } = {}) {
         renderDashboard();
       };
     }
-    const resetBtn = $('[data-reset-filter]', view);
-    if (resetBtn) resetBtn.onclick = () => {
-      selectedDate = null;
-      renderDashboard();
-    };
+    for (const resetBtn of $$('[data-reset-filter]', view)) {
+      resetBtn.onclick = () => {
+        selectedDate = null;
+        renderDashboard();
+      };
+    }
 
     for (const b of $$('[data-open-shift]', view)) {
       b.onclick = () => {
