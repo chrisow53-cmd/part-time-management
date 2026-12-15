@@ -862,7 +862,7 @@ app.get('/api/my/shifts', need('worker'), route(async (req) => {
            e.venue_type, e.pic_name, e.pic_phone, e.rundown, e.checklists, e.quantity_targets,
            e.location_name, e.lat, e.lng, e.radius_m, e.start_at, e.end_at,
            e.pay, e.pay_unit, e.dress_code, e.payment_days, e.terms, e.skills, e.languages, e.deduction_rules,
-           e.whatsapp_group_link, e.telegram_chat_id,
+           e.whatsapp_group_link, e.telegram_chat_id, e.briefing_required, e.briefing_at, e.briefing_note,
            u.name AS organiser,
            org_p.phone AS organiser_phone,
            sub_u.name AS replacement_worker_name,
@@ -1249,6 +1249,9 @@ function readEvent(b) {
     quantity_targets: typeof b.quantity_targets === 'object' ? JSON.stringify(b.quantity_targets) : (text(b.quantity_targets, 4000) || null),
     whatsapp_group_link: text(b.whatsapp_group_link, 300) || null,
     telegram_chat_id: text(b.telegram_chat_id, 100) || null,
+    briefing_required: b.briefing_required === false || b.briefing_required === 0 || b.briefing_required === '0' ? 0 : 1,
+    briefing_at: b.briefing_at ? (isNaN(new Date(b.briefing_at)) ? null : new Date(b.briefing_at).toISOString()) : null,
+    briefing_note: text(b.briefing_note, 300) || null,
     location_name: text(b.location_name, 300),
     lat: Number(b.lat),
     lng: Number(b.lng),
@@ -1339,12 +1342,14 @@ app.post('/api/admin/events', need('admin'), route(async (req) => {
   const { lastInsertRowid } = await db.run(`
     INSERT INTO events (admin_id, title, description, category, batches, batch_schedules, call_time_min, outfit_head_to_toe, required_certs,
                         venue_type, pic_name, pic_phone, rundown, checklists, quantity_targets, whatsapp_group_link, telegram_chat_id,
+                        briefing_required, briefing_at, briefing_note,
                         location_name, lat, lng, radius_m, start_at, end_at,
                         pay, pay_unit, dress_code, slots, min_rank, status, skills, languages, payment_days, terms,
                         deduction_rules, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   req.user.id, e.title, e.description, e.category, e.batches, e.batch_schedules, e.call_time_min, e.outfit_head_to_toe, e.required_certs,
   e.venue_type, e.pic_name, e.pic_phone, e.rundown, e.checklists, e.quantity_targets, e.whatsapp_group_link, e.telegram_chat_id,
+  e.briefing_required, e.briefing_at, e.briefing_note,
   e.location_name, e.lat, e.lng, e.radius_m, e.start_at, e.end_at,
   e.pay, e.pay_unit, e.dress_code, e.slots, e.min_rank, e.status, e.skills, e.languages, e.payment_days, e.terms,
   e.deduction_rules ?? JSON.stringify(DEFAULT_DEDUCTIONS), nowIso());
@@ -1357,13 +1362,13 @@ app.put('/api/admin/events/:id', need('admin'), route(async (req) => {
   await db.run(`
     UPDATE events SET title = ?, description = ?, category = ?, batches = ?, batch_schedules = ?, call_time_min = ?, outfit_head_to_toe = ?, required_certs = ?,
       venue_type = ?, pic_name = ?, pic_phone = ?, rundown = ?, checklists = ?, quantity_targets = ?,
-      whatsapp_group_link = ?, telegram_chat_id = ?,
+      whatsapp_group_link = ?, telegram_chat_id = ?, briefing_required = ?, briefing_at = ?, briefing_note = ?,
       location_name = ?, lat = ?, lng = ?, radius_m = ?, start_at = ?,
       end_at = ?, pay = ?, pay_unit = ?, dress_code = ?, slots = ?, min_rank = ?, status = ?,
       skills = ?, languages = ?, payment_days = ?, terms = ?, deduction_rules = COALESCE(?, deduction_rules) WHERE id = ?`,
   e.title, e.description, e.category, e.batches, e.batch_schedules, e.call_time_min, e.outfit_head_to_toe, e.required_certs,
   e.venue_type, e.pic_name, e.pic_phone, e.rundown, e.checklists, e.quantity_targets,
-  e.whatsapp_group_link, e.telegram_chat_id,
+  e.whatsapp_group_link, e.telegram_chat_id, e.briefing_required, e.briefing_at, e.briefing_note,
   e.location_name, e.lat, e.lng, e.radius_m, e.start_at, e.end_at, e.pay, e.pay_unit,
   e.dress_code, e.slots, e.min_rank, e.status, e.skills, e.languages, e.payment_days, e.terms, e.deduction_rules, req.params.id);
   return { ok: true };

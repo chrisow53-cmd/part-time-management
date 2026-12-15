@@ -581,7 +581,7 @@ async function shifts(view, { liveMode = false } = {}) {
                 </a>
               </div>` : ''}
 
-            ${s.briefing_checked_in_at ? html`
+            ${s.briefing_required === 0 ? '' : s.briefing_checked_in_at ? html`
               <div class="briefing-box">
                 <div class="briefing-meta">
                   <span class="briefing-tag" style="color: #10b981;">✓ Briefing Verified</span>
@@ -592,7 +592,7 @@ async function shifts(view, { liveMode = false } = {}) {
               <div class="briefing-box">
                 <div class="briefing-meta">
                   <span class="briefing-tag">Mandatory Briefing</span>
-                  <span class="small">Arrive by Call Time to join briefing.</span>
+                  <span class="small">When: <b>${s.briefing_at ? fmtDateTime(s.briefing_at) : `Call Time (${fmtTime(callTime)})`}</b>${s.briefing_note ? html` · <b>Where:</b> ${s.briefing_note}` : ''}</span>
                 </div>
                 <button type="button" class="btn btn-warning btn-sm" data-join-briefing="${s.id}">Join Briefing</button>
               </div>`}

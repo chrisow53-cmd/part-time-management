@@ -351,8 +351,12 @@ const DRESS_PRESETS = ['Black T-shirt', 'All black', 'White shirt, black pants',
 
 async function eventForm(view, id) {
   let e;
-  if (id) e = (await api(`/api/admin/events/${id}`)).event;
-  else {
+  let existingTasks = [];
+  if (id) {
+    const evData = await api(`/api/admin/events/${id}`);
+    e = evData.event;
+    existingTasks = evData.tasks || [];
+  } else {
     const start = new Date(); start.setDate(start.getDate() + 1); start.setHours(10, 0, 0, 0);
     const end = new Date(start); end.setHours(18);
     e = { title: '', description: '', location_name: '', lat: null, lng: null, radius_m: 200,
@@ -361,7 +365,7 @@ async function eventForm(view, id) {
       skills: '', languages: '', payment_days: 14, terms: state.meta.defaultTerms, deduction_rules: null,
       category: 'Event', batches: 1, call_time_min: 30, outfit_head_to_toe: '', required_certs: '',
       venue_type: 'outdoor', pic_name: '', pic_phone: '', rundown: '', checklists: '', quantity_targets: '',
-      whatsapp_group_link: '', telegram_chat_id: '' };
+      whatsapp_group_link: '', telegram_chat_id: '', briefing_required: 1, briefing_at: '', briefing_note: '' };
   }
 
   mount(view, html`
@@ -468,6 +472,37 @@ async function eventForm(view, id) {
       </section>
 
       <section class="card form-section">
+        <h2>Mandatory Briefing</h2>
+        <label class="check" style="margin:0;">
+          <input type="checkbox" name="briefing_required" id="briefing-req-cb" ${e.briefing_required !== 0 ? 'checked' : ''}>
+          <span>Require mandatory briefing</span>
+        </label>
+        <div id="briefing-fields" ${e.briefing_required === 0 ? 'hidden' : ''} style="display:flex;flex-direction:column;gap:12px;">
+          <label class="field">
+            <span class="label">Briefing Date &amp; Time <small class="muted">(optional)</small></span>
+            <input type="datetime-local" name="briefing_at" value="${e.briefing_at ? toLocalInput(e.briefing_at) : ''}">
+            <span class="hint">Leave blank to hold briefing at Call Time, or set a specific date &amp; time.</span>
+          </label>
+          <label class="field">
+            <span class="label">Briefing Location / Link / Notes <small class="muted">(optional)</small></span>
+            <input name="briefing_note" value="${e.briefing_note || ''}" placeholder="e.g. Main entrance booth, or Google Meet / Zoom link">
+          </label>
+        </div>
+      </section>
+
+      <section class="card form-section">
+        <div class="row-between" style="align-items:center;">
+          <h2 style="margin:0;">Photo &amp; Drive Tasks</h2>
+          <button type="button" class="btn btn-ghost btn-sm" id="form-add-task">${raw(icons.plus)} Custom task</button>
+        </div>
+        <p class="hint" style="margin:0;">Ask crew for photo updates or Drive uploads after they check in. Tap a preset to add:</p>
+        <div class="tag-pick" id="form-task-presets">
+          ${TASK_PRESETS.map((p, i) => html`<button type="button" class="btn btn-ghost btn-sm" data-form-preset="${i}">+ ${p.title}</button>`)}
+        </div>
+        <div id="form-tasks-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </section>
+
+      <section class="card form-section">
         <h2>Shift Execution: Rundown, Checklists &amp; Quantities</h2>
         <label class="field"><span class="label">Chronological Event Rundown (one item per line: HH:MM - Title - Optional Note)</span>
           <textarea name="rundown" rows="4" placeholder="09:30 - Call Time &amp; Briefing - Mandatory briefing &amp; attire check&#10;10:00 - Shift Starts - Station setup&#10;14:00 - Lunch Rotation - 30 min break&#10;18:00 - Shift Ends - Final tally &amp; checkout">${(() => {
@@ -552,6 +587,110 @@ async function eventForm(view, id) {
     </form>`);
 
   const form = $('#ev-form');
+  const briefCb = $('#briefing-req-cb', form);
+  const briefFields = $('#briefing-fields', form);
+  if (briefCb && briefFields) {
+    briefCb.onchange = () => { briefFields.hidden = !briefCb.checked; };
+  }
+
+  const queuedTasks = [];
+  const renderFormTasks = () => {
+    const box = $('#form-tasks-list', form);
+    if (!box) return;
+    const allShown = [
+      ...existingTasks.map((t) => ({ ...t, isExisting: true })),
+      ...queuedTasks.map((t, idx) => ({ ...t, qIdx: idx, isExisting: false })),
+    ];
+    mount(box, allShown.length ? allShown.map((t) => html`
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);">
+        <div style="min-width:0;">
+          <b>${t.title}</b>
+          <small class="muted" style="display:block;">${t.task_type === 'drive' ? 'Google Drive' : 'Photo'}${t.repeat_min ? ` · Every ${t.repeat_min}m` : t.due_min ? ` · ${t.due_min}m in` : ''}</small>
+        </div>
+        ${t.isExisting
+          ? html`<span class="chip">Saved</span>`
+          : html`<button type="button" class="btn btn-ghost btn-sm" data-rm-qtask="${t.qIdx}" title="Remove">×</button>`}
+      </div>`) : html`<span class="muted small">No tasks added yet (optional).</span>`);
+
+    for (const rb of $$('[data-rm-qtask]', box)) {
+      rb.onclick = () => {
+        queuedTasks.splice(Number(rb.dataset.rmQtask), 1);
+        renderFormTasks();
+      };
+    }
+  };
+  renderFormTasks();
+
+  for (const pb of $$('[data-form-preset]', form)) {
+    pb.onclick = () => {
+      const p = TASK_PRESETS[Number(pb.dataset.formPreset)];
+      if (!p) return;
+      if (existingTasks.some((t) => t.title === p.title) || queuedTasks.some((t) => t.title === p.title)) {
+        return toast(`"${p.title}" is already added.`);
+      }
+      queuedTasks.push({ title: p.title, instructions: p.instructions, due_min: p.due_min, task_type: 'photo' });
+      renderFormTasks();
+    };
+  }
+
+  const customTaskBtn = $('#form-add-task', form);
+  if (customTaskBtn) {
+    customTaskBtn.onclick = () => {
+      const m = modal(html`
+        <h2>Add Shift Task</h2>
+        <form id="qtask-form" class="form">
+          <label class="field"><span class="label">Type</span>
+            <select name="task_type">
+              <option value="photo">Camera Photo</option>
+              <option value="drive">Google Drive Link</option>
+            </select>
+          </label>
+          <label class="field"><span class="label">Task Title *</span>
+            <input name="title" required placeholder="e.g. Selfie at booth">
+          </label>
+          <label class="field" id="qtask-drive-wrap" hidden><span class="label">Google Drive Folder Link *</span>
+            <input name="drive_url" type="url" placeholder="https://drive.google.com/drive/folders/...">
+          </label>
+          <label class="field"><span class="label">Instructions <small class="muted">(optional)</small></span>
+            <textarea name="instructions" rows="2" placeholder="What should crew show or upload?"></textarea>
+          </label>
+          <div class="field-row">
+            <label class="field"><span class="label">Due (mins after start)</span>
+              <input name="due_min" type="number" min="0" placeholder="Optional">
+            </label>
+            <label class="field"><span class="label">Repeat every (mins)</span>
+              <input name="repeat_min" type="number" min="5" placeholder="Optional">
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+            <button type="submit" class="btn btn-primary">Add to Event</button>
+          </div>
+        </form>
+      `);
+      const qf = $('#qtask-form', m.el);
+      $('[data-close]', m.el).onclick = () => m.close();
+      qf.elements.task_type.onchange = () => {
+        $('#qtask-drive-wrap', m.el).hidden = qf.elements.task_type.value !== 'drive';
+      };
+      qf.onsubmit = (ev) => {
+        ev.preventDefault();
+        const tType = qf.elements.task_type.value;
+        const driveUrl = qf.elements.drive_url.value.trim();
+        if (tType === 'drive' && !driveUrl) return toast('Enter the Google Drive link.', 'error');
+        queuedTasks.push({
+          task_type: tType,
+          drive_url: tType === 'drive' ? driveUrl : null,
+          title: qf.elements.title.value.trim(),
+          instructions: qf.elements.instructions.value.trim(),
+          due_min: qf.elements.due_min.value ? Number(qf.elements.due_min.value) : null,
+          repeat_min: qf.elements.repeat_min.value ? Number(qf.elements.repeat_min.value) : null,
+        });
+        m.close();
+        renderFormTasks();
+      };
+    };
+  }
   let existingBatches = [];
   try {
     existingBatches = Array.isArray(e.batch_schedules) ? e.batch_schedules : JSON.parse(e.batch_schedules || '[]');
@@ -785,6 +924,13 @@ async function eventForm(view, id) {
       ...f, ...coords,
       whatsapp_group_link: f.whatsapp_group_link ? f.whatsapp_group_link.trim() : null,
       telegram_chat_id: f.telegram_chat_id ? f.telegram_chat_id.trim() : null,
+      briefing_required: form.elements.briefing_required?.checked ? 1 : 0,
+      briefing_at: form.elements.briefing_required?.checked && form.elements.briefing_at?.value
+        ? new Date(form.elements.briefing_at.value).toISOString()
+        : null,
+      briefing_note: form.elements.briefing_required?.checked && form.elements.briefing_note?.value
+        ? form.elements.briefing_note.value.trim()
+        : null,
       rundown: JSON.stringify(rundownList),
       checklists: JSON.stringify(checklistsList),
       quantity_targets: JSON.stringify(qtyList),
@@ -797,8 +943,12 @@ async function eventForm(view, id) {
     };
     busy(ev.submitter, async () => {
       const res = await api(id ? `/api/admin/events/${id}` : '/api/admin/events', { method: id ? 'PUT' : 'POST', body });
+      const targetId = id || res.id;
+      if (queuedTasks.length && targetId) {
+        await Promise.all(queuedTasks.map((qt) => api(`/api/admin/events/${targetId}/tasks`, { method: 'POST', body: qt })));
+      }
       toast(id ? 'Event updated' : 'Event created — crew can now apply');
-      location.hash = `#/events/${id || res.id}`;
+      location.hash = `#/events/${targetId}`;
     });
   };
 }
