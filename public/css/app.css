@@ -295,6 +295,7 @@ img { max-width: 100%; }
 /* ---------- forms ---------- */
 .form { display: flex; flex-direction: column; gap: 14px; }
 .form-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+.form-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .form-cols .form-actions { grid-column: 1 / -1; }
 @media (max-width: 860px) { .form-cols { grid-template-columns: 1fr; } }
 .form-section { display: flex; flex-direction: column; gap: 14px; }

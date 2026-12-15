@@ -372,6 +372,7 @@ async function eventForm(view, id) {
     <a class="back" href="${id ? `#/events/${id}` : '#/events'}">${raw(icons.back)} Back</a>
     <div class="page-head"><h1>${id ? 'Edit event' : 'New event'}</h1></div>
     <form id="ev-form" class="form form-cols" novalidate>
+      <div class="form-col">
       <section class="card form-section">
         <h2>Basics &amp; Categorization</h2>
         <label class="field"><span class="label">Event / campaign title</span>
@@ -446,6 +447,60 @@ async function eventForm(view, id) {
       </section>
 
       <section class="card form-section">
+        <h2>Shift Execution: Rundown, Checklists &amp; Quantities</h2>
+        <label class="field"><span class="label">Chronological Event Rundown (one item per line: HH:MM - Title - Optional Note)</span>
+          <textarea name="rundown" rows="4" placeholder="09:30 - Call Time &amp; Briefing - Mandatory briefing &amp; attire check&#10;10:00 - Shift Starts - Station setup&#10;14:00 - Lunch Rotation - 30 min break&#10;18:00 - Shift Ends - Final tally &amp; checkout">${(() => {
+            try {
+              if (typeof e.rundown === 'string' && e.rundown.startsWith('[')) {
+                return JSON.parse(e.rundown).map((r) => `${r.time} - ${r.title}${r.note ? ` - ${r.note}` : ''}`).join('\n');
+              }
+            } catch {}
+            return e.rundown || '';
+          })()}</textarea>
+          <span class="hint">Crew will see this schedule with the active time block highlighted.</span>
+        </label>
+
+        <label class="field"><span class="label">Tap-to-Complete Shift Checklists (one task per line)</span>
+          <textarea name="checklists" rows="3" placeholder="Arrive in designated head-to-toe attire&#10;Receive briefing from PIC&#10;Station / booth setup ready&#10;Clean up area and handover to PIC">${(() => {
+            try {
+              if (typeof e.checklists === 'string' && e.checklists.startsWith('[')) {
+                return JSON.parse(e.checklists).join('\n');
+              }
+            } catch {}
+            return e.checklists || '';
+          })()}</textarea>
+          <span class="hint">Simple tap-to-complete tasks for crew during their shift.</span>
+        </label>
+
+        <label class="field"><span class="label">Quantity Reporting Targets (comma-separated, e.g. Flyers Given, Samples Handed, Visitors)</span>
+          <input name="quantity_targets" value="${(() => {
+            try {
+              if (typeof e.quantity_targets === 'string' && e.quantity_targets.startsWith('[')) {
+                return JSON.parse(e.quantity_targets).map((q) => q.name || q).join(', ');
+              }
+            } catch {}
+            return e.quantity_targets || '';
+          })()}" placeholder="e.g. Flyers Distributed, Samples Handed Out, Customer Leads">
+          <span class="hint">Part-timers will have live counter buttons on their dashboard to report these numbers.</span>
+        </label>
+      </section>
+
+      <section class="card form-section">
+        <h2>Who you need</h2>
+        <div class="field"><span class="label">Skills / job type</span>
+          <div class="tag-pick" id="pick-skill">${tagOptions('skill', SKILL_PRESETS, e.skills)}</div>
+          <div class="add-row"><input name="skills_other" placeholder="Add another skill (e.g. Barista, Photography)">
+            <button type="button" class="btn btn-ghost btn-sm" data-add="skill">+ Add</button></div></div>
+        <div class="field"><span class="label">Languages they must speak</span>
+          <div class="tag-pick" id="pick-language">${tagOptions('language', LANGUAGE_PRESETS, e.languages)}</div>
+          <div class="add-row"><input name="languages_other" placeholder="Add another language (e.g. Japanese)">
+            <button type="button" class="btn btn-ghost btn-sm" data-add="language">+ Add</button></div>
+          <span class="hint">Leave everything unticked if any language is fine.</span></div>
+      </section>
+      </div>
+
+      <div class="form-col">
+      <section class="card form-section">
         <h2>Location &amp; Geofencing</h2>
         <label class="field"><span class="label">Venue Type &amp; Geofence Preset</span>
           <select name="venue_type" id="venue-preset">
@@ -503,58 +558,6 @@ async function eventForm(view, id) {
       </section>
 
       <section class="card form-section">
-        <h2>Shift Execution: Rundown, Checklists &amp; Quantities</h2>
-        <label class="field"><span class="label">Chronological Event Rundown (one item per line: HH:MM - Title - Optional Note)</span>
-          <textarea name="rundown" rows="4" placeholder="09:30 - Call Time &amp; Briefing - Mandatory briefing &amp; attire check&#10;10:00 - Shift Starts - Station setup&#10;14:00 - Lunch Rotation - 30 min break&#10;18:00 - Shift Ends - Final tally &amp; checkout">${(() => {
-            try {
-              if (typeof e.rundown === 'string' && e.rundown.startsWith('[')) {
-                return JSON.parse(e.rundown).map((r) => `${r.time} - ${r.title}${r.note ? ` - ${r.note}` : ''}`).join('\n');
-              }
-            } catch {}
-            return e.rundown || '';
-          })()}</textarea>
-          <span class="hint">Crew will see this schedule with the active time block highlighted.</span>
-        </label>
-
-        <label class="field"><span class="label">Tap-to-Complete Shift Checklists (one task per line)</span>
-          <textarea name="checklists" rows="3" placeholder="Arrive in designated head-to-toe attire&#10;Receive briefing from PIC&#10;Station / booth setup ready&#10;Clean up area and handover to PIC">${(() => {
-            try {
-              if (typeof e.checklists === 'string' && e.checklists.startsWith('[')) {
-                return JSON.parse(e.checklists).join('\n');
-              }
-            } catch {}
-            return e.checklists || '';
-          })()}</textarea>
-          <span class="hint">Simple tap-to-complete tasks for crew during their shift.</span>
-        </label>
-
-        <label class="field"><span class="label">Quantity Reporting Targets (comma-separated, e.g. Flyers Given, Samples Handed, Visitors)</span>
-          <input name="quantity_targets" value="${(() => {
-            try {
-              if (typeof e.quantity_targets === 'string' && e.quantity_targets.startsWith('[')) {
-                return JSON.parse(e.quantity_targets).map((q) => q.name || q).join(', ');
-              }
-            } catch {}
-            return e.quantity_targets || '';
-          })()}" placeholder="e.g. Flyers Distributed, Samples Handed Out, Customer Leads">
-          <span class="hint">Part-timers will have live counter buttons on their dashboard to report these numbers.</span>
-        </label>
-      </section>
-
-      <section class="card form-section">
-        <h2>Who you need</h2>
-        <div class="field"><span class="label">Skills / job type</span>
-          <div class="tag-pick" id="pick-skill">${tagOptions('skill', SKILL_PRESETS, e.skills)}</div>
-          <div class="add-row"><input name="skills_other" placeholder="Add another skill (e.g. Barista, Photography)">
-            <button type="button" class="btn btn-ghost btn-sm" data-add="skill">+ Add</button></div></div>
-        <div class="field"><span class="label">Languages they must speak</span>
-          <div class="tag-pick" id="pick-language">${tagOptions('language', LANGUAGE_PRESETS, e.languages)}</div>
-          <div class="add-row"><input name="languages_other" placeholder="Add another language (e.g. Japanese)">
-            <button type="button" class="btn btn-ghost btn-sm" data-add="language">+ Add</button></div>
-          <span class="hint">Leave everything unticked if any language is fine.</span></div>
-      </section>
-
-      <section class="card form-section">
         <h2>Payment &amp; rules</h2>
         <label class="field"><span class="label">Payment is made</span>
           <span class="inline-num"><input type="number" name="payment_days" min="0" max="120" value="${e.payment_days ?? 14}"> days after the event ends</span></label>
@@ -579,6 +582,7 @@ async function eventForm(view, id) {
           <span class="hint">Send instant broadcast announcements to your Telegram group directly from this organiser dashboard.</span>
         </label>
       </section>
+      </div>
 
       <div class="form-actions">
         <a class="btn btn-ghost" href="${id ? `#/events/${id}` : '#/events'}">Cancel</a>
