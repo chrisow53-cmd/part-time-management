@@ -818,30 +818,58 @@ export function cvModal(url, name) {
 
 function payAdjustModal(a, e, onDone) {
   const gross = a.earnings ? a.earnings.gross : expectedPay(e);
-  const initialDeduct = a.deduction || 0;
-  const initialBonus = a.bonus_amount || 0;
+  const rules = dedRules(e);
+  const actualLate = a.checkin_at ? lateMinutes(a, e) : 0;
+  const initialDeduct = Number(a.deduction) || 0;
+  const initialBonus = Number(a.bonus_amount) || 0;
   const initialNote = a.adjustment_note || a.deduction_reason || '';
 
   const m = modal(html`
     <h2>Pay Adjustment · ${a.name}</h2>
-    <p class="muted">Adjust pay for violations (deductions) or performance/overtime (bonuses).</p>
+    <p class="muted">Select agreed rule deductions, or add an optional bonus / extra deduction.</p>
     <form id="adj-form" class="form">
+      ${rules.length ? html`
+        <div class="field">
+          <span class="label">Agreed Rules (Tick to Deduct)</span>
+          <div style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);">
+            ${rules.map((r, idx) => {
+              const initMin = r.per_min ? (actualLate > 0 ? actualLate : r.per_min) : 0;
+              const charge = ruleCharge(r, initMin);
+              return html`
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <label style="display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;min-width:160px;">
+                    <input type="checkbox" data-adj-rule="${idx}" style="width:16px;height:16px;accent-color:var(--brand);">
+                    <span>
+                      <b>${r.label}</b>
+                      ${r.per_min ? html`<small class="muted" style="display:block;">${money(r.amount)} per ${r.per_min} min</small>` : ''}
+                    </span>
+                  </label>
+                  ${r.per_min ? html`
+                    <span class="small muted" style="display:inline-flex;align-items:center;gap:4px;">
+                      <input type="number" data-adj-min="${idx}" min="1" value="${initMin}" style="width:62px;padding:4px 6px;font-size:.82rem;"> min
+                    </span>` : ''}
+                  <b class="warn" data-adj-amt="${idx}" style="white-space:nowrap;">-${money(charge)}</b>
+                </div>`;
+            })}
+          </div>
+        </div>` : ''}
+
       <div class="field-row">
         <label class="field">
-          <span class="label">Deductions (RM)</span>
-          <input type="number" name="deduction" min="0" step="0.5" value="${initialDeduct}" placeholder="0.00">
-          <span class="hint">Formatted as negative deductions (-RM)</span>
+          <span class="label">Other Deduction (RM)</span>
+          <input type="number" name="extra_deduction" min="0" step="0.5" value="${initialDeduct}" placeholder="0.00">
+          <span class="hint">Optional extra deduction (-RM)</span>
         </label>
         <label class="field">
           <span class="label">Bonus / Additions (RM)</span>
           <input type="number" name="bonus_amount" min="0" step="0.5" value="${initialBonus}" placeholder="0.00">
-          <span class="hint">Formatted as positive additions (+RM)</span>
+          <span class="hint">Optional positive addition (+RM)</span>
         </label>
       </div>
 
       <label class="field">
         <span class="label">Adjustment Reason / Notes</span>
-        <input name="adjustment_note" value="${initialNote}" placeholder="e.g. Attire penalty (-RM20), Overtime allowance (+RM30)">
+        <input name="adjustment_note" value="${initialNote}" placeholder="Auto-filled from selected rules, or add custom note">
       </label>
 
       <div class="calc-breakdown-box">
@@ -851,7 +879,7 @@ function payAdjustModal(a, e, onDone) {
           <b>${money(gross)}</b>
         </div>
         <div class="calc-step-row" style="color:#dc2626;">
-          <span>Deductions:</span>
+          <span>Total Deductions:</span>
           <b id="calc-deduct">-RM ${initialDeduct.toFixed(2)}</b>
         </div>
         <div class="calc-step-row" style="color:#059669;">
@@ -878,21 +906,52 @@ function payAdjustModal(a, e, onDone) {
   const form = $('#adj-form', m.el);
   $('#adj-cancel', m.el).onclick = () => m.close();
 
-  const updateCalc = () => {
-    const d = Math.max(0, Number(form.elements.deduction.value) || 0);
-    const b = Math.max(0, Number(form.elements.bonus_amount.value) || 0);
-    $('#calc-deduct', m.el).textContent = `-RM ${d.toFixed(2)}`;
-    $('#calc-bonus', m.el).textContent = `+RM ${b.toFixed(2)}`;
-    $('#calc-final', m.el).textContent = money(Math.max(0, gross - d + b));
+  let noteEditedManually = Boolean(initialNote);
+  form.elements.adjustment_note.oninput = () => { noteEditedManually = true; };
+
+  const computeAgreed = () => {
+    let agreedSum = 0;
+    const pickedLabels = [];
+    rules.forEach((r, idx) => {
+      const cb = $(`[data-adj-rule="${idx}"]`, m.el);
+      const minIn = $(`[data-adj-min="${idx}"]`, m.el);
+      const amtEl = $(`[data-adj-amt="${idx}"]`, m.el);
+      const mins = minIn ? Math.max(0, Number(minIn.value) || 0) : 0;
+      const amt = ruleCharge(r, mins);
+      if (amtEl) amtEl.textContent = `-${money(amt)}`;
+      if (cb?.checked) {
+        agreedSum += amt;
+        pickedLabels.push(`${r.label}${r.per_min ? ` (${mins}m)` : ''} (-${money(amt)})`);
+      }
+    });
+    return { agreedSum, pickedLabels };
   };
-  form.elements.deduction.oninput = updateCalc;
-  form.elements.bonus_amount.oninput = updateCalc;
+
+  const updateCalc = (fromRule = false) => {
+    const { agreedSum, pickedLabels } = computeAgreed();
+    const extraD = Math.max(0, Number(form.elements.extra_deduction.value) || 0);
+    const totalD = Math.round((agreedSum + extraD) * 100) / 100;
+    const b = Math.max(0, Number(form.elements.bonus_amount.value) || 0);
+    $('#calc-deduct', m.el).textContent = `-RM ${totalD.toFixed(2)}`;
+    $('#calc-bonus', m.el).textContent = `+RM ${b.toFixed(2)}`;
+    $('#calc-final', m.el).textContent = money(Math.max(0, gross - totalD + b));
+    if (fromRule && !noteEditedManually) {
+      form.elements.adjustment_note.value = pickedLabels.join(', ');
+    }
+  };
+
+  for (const cb of $$('[data-adj-rule]', m.el)) cb.onchange = () => updateCalc(true);
+  for (const mi of $$('[data-adj-min]', m.el)) mi.oninput = () => updateCalc(true);
+  form.elements.extra_deduction.oninput = () => updateCalc(false);
+  form.elements.bonus_amount.oninput = () => updateCalc(false);
 
   form.onsubmit = (ev) => {
     ev.preventDefault();
-    const deduction = Math.max(0, Number(form.elements.deduction.value) || 0);
+    const { agreedSum, pickedLabels } = computeAgreed();
+    const extraD = Math.max(0, Number(form.elements.extra_deduction.value) || 0);
+    const deduction = Math.round((agreedSum + extraD) * 100) / 100;
     const bonus_amount = Math.max(0, Number(form.elements.bonus_amount.value) || 0);
-    const adjustment_note = form.elements.adjustment_note.value.trim();
+    const adjustment_note = form.elements.adjustment_note.value.trim() || pickedLabels.join(', ');
 
     busy(ev.submitter, async () => {
       await api(`/api/admin/applications/${a.id}/adjust`, {
