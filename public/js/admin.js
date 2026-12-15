@@ -1658,22 +1658,38 @@ async function eventManage(view, id) {
         const mode = b.dataset.mode;
         const a = applications.find((x) => x.id === appId);
         if (!a) return;
-        const defaultIn = a.checkin_at ? toLocalInput(a.checkin_at) : (mode === 'checkin' ? toLocalInput(new Date().toISOString()) : '');
-        const defaultOut = a.checkout_at ? toLocalInput(a.checkout_at) : (mode === 'checkout' ? toLocalInput(new Date().toISOString()) : '');
+        const splitDT = (iso, fallbackIso) => {
+          const src = iso || fallbackIso || '';
+          if (!src) return { d: '', t: '' };
+          const local = toLocalInput(src);
+          const [d = '', t = ''] = local.split('T');
+          return { d, t };
+        };
+        const nowIsoStr = new Date().toISOString();
+        const inDT = splitDT(a.checkin_at, mode === 'checkin' ? nowIsoStr : '');
+        const outDT = splitDT(a.checkout_at, mode === 'checkout' ? nowIsoStr : '');
+        const combineDT = (d, t) => (d && t ? new Date(`${d}T${t}`).toISOString() : null);
+
         const m = modal(html`
           <h2>Approve / Edit Attendance</h2>
-          <p class="muted">Manual override for <b>${a.name}</b> (use if crew had GPS, battery, or browser issues).</p>
+          <p class="muted">Manual override for <b>${a.name}</b> (if crew had GPS, battery, or browser issues).</p>
           <form id="att-override-form" class="form">
-            <label class="field">
-              <span class="label">Check-In Time</span>
-              <input type="datetime-local" name="checkin_at" value="${defaultIn}">
-            </label>
-            <label class="field">
-              <span class="label">Check-Out Time</span>
-              <input type="datetime-local" name="checkout_at" value="${defaultOut}">
-            </label>
-            <label class="tap-check-row" style="margin-top:4px;">
-              <input type="checkbox" name="briefed" ${a.briefing_checked_in_at || mode === 'checkin' ? 'checked' : ''}>
+            <div class="field">
+              <span class="label">Check-In</span>
+              <div class="field-row" style="gap:8px;margin:0;">
+                <input type="date" name="in_date" value="${inDT.d}" style="min-width:0;">
+                <input type="time" name="in_time" value="${inDT.t}" style="min-width:0;">
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">Check-Out</span>
+              <div class="field-row" style="gap:8px;margin:0;">
+                <input type="date" name="out_date" value="${outDT.d}" style="min-width:0;">
+                <input type="time" name="out_time" value="${outDT.t}" style="min-width:0;">
+              </div>
+            </div>
+            <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;">
+              <input type="checkbox" name="briefed" ${a.briefing_checked_in_at || mode === 'checkin' ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--brand);">
               <span>Mark Briefing as Attended</span>
             </label>
             <div class="form-actions">
@@ -1690,8 +1706,8 @@ async function eventManage(view, id) {
             await api(`/api/admin/applications/${appId}/override-attendance`, {
               method: 'POST',
               body: {
-                checkin_at: f.checkin_at.value ? new Date(f.checkin_at.value).toISOString() : null,
-                checkout_at: f.checkout_at.value ? new Date(f.checkout_at.value).toISOString() : null,
+                checkin_at: combineDT(f.in_date.value, f.in_time.value),
+                checkout_at: combineDT(f.out_date.value, f.out_time.value),
                 briefed: f.briefed.checked,
               },
             });
