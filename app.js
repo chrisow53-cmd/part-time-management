@@ -1405,22 +1405,26 @@ app.delete('/api/admin/events/:id', need('admin'), route(async (req) => {
 
 app.get('/api/admin/events/:id', need('admin'), route(async (req) => {
   const event = await ownEvent(req);
-  const stats = await allWorkerStats();
-  const apps = await db.all(`
-    SELECT a.*, u.name, u.email, p.phone, p.avatar, p.city, p.languages, p.skills, p.experience,
-           p.pay_method, p.bank_name, p.bank_account_name, p.bank_account_no,
-           p.gear_certs, p.certificates, p.ic_front, p.ic_back, p.body_front, p.body_back, p.past_photos, p.resume, p.resume_name,
-           r.stars, r.score_10, r.strengths, r.internal_positive_notes, r.internal_negative_notes,
-           r.punctuality, r.attitude, r.performance, r.comment AS rating_comment
-    FROM applications a
-    JOIN users u ON u.id = a.worker_id
-    LEFT JOIN profiles p ON p.user_id = a.worker_id
-    LEFT JOIN ratings r ON r.application_id = a.id
-    WHERE a.event_id = ? ORDER BY a.created_at`, event.id);
-
-  const qtyLogs = await db.all(`
-    SELECT q.*, u.name AS worker_name FROM quantity_logs q
-    JOIN users u ON u.id = q.worker_id WHERE q.event_id = ? ORDER BY q.created_at DESC`, event.id);
+  const [stats, apps, qtyLogs, tasks, submissions, msgCountRow] = await Promise.all([
+    allWorkerStats(),
+    db.all(`
+      SELECT a.*, u.name, u.email, p.phone, p.avatar, p.city, p.languages, p.skills, p.experience,
+             p.pay_method, p.bank_name, p.bank_account_name, p.bank_account_no,
+             p.gear_certs, p.certificates, p.ic_front, p.ic_back, p.body_front, p.body_back, p.past_photos, p.resume, p.resume_name,
+             r.stars, r.score_10, r.strengths, r.internal_positive_notes, r.internal_negative_notes,
+             r.punctuality, r.attitude, r.performance, r.comment AS rating_comment
+      FROM applications a
+      JOIN users u ON u.id = a.worker_id
+      LEFT JOIN profiles p ON p.user_id = a.worker_id
+      LEFT JOIN ratings r ON r.application_id = a.id
+      WHERE a.event_id = ? ORDER BY a.created_at`, event.id),
+    db.all(`
+      SELECT q.*, u.name AS worker_name FROM quantity_logs q
+      JOIN users u ON u.id = q.worker_id WHERE q.event_id = ? ORDER BY q.created_at DESC`, event.id),
+    eventTasks(event.id),
+    db.all(`SELECT s.* FROM task_submissions s JOIN event_tasks t ON t.id = s.task_id WHERE t.event_id = ?`, event.id),
+    db.get('SELECT COUNT(*) AS n FROM messages WHERE event_id = ?', event.id),
+  ]);
   const qtyTotals = {};
   const byWorker = {};
   for (const l of qtyLogs) {
@@ -1445,10 +1449,9 @@ app.get('/api/admin/events/:id', need('admin'), route(async (req) => {
       };
     }),
     quantities: { logs: qtyLogs, totals: qtyTotals, byWorker },
-    tasks: await eventTasks(event.id),
-    submissions: await db.all(`
-      SELECT s.* FROM task_submissions s JOIN event_tasks t ON t.id = s.task_id WHERE t.event_id = ?`, event.id),
-    messageCount: (await db.get('SELECT COUNT(*) AS n FROM messages WHERE event_id = ?', event.id)).n,
+    tasks,
+    submissions,
+    messageCount: msgCountRow?.n || 0,
   };
 }));
 
@@ -1928,24 +1931,24 @@ async function getUnpaidPayoutRows(organiserId, { eventId = null } = {}) {
 
   if (eventIds.length) {
     const placeholders = eventIds.map(() => '?').join(',');
-    const tRows = await db.all(
-      `SELECT event_id, COUNT(*) AS cnt FROM event_tasks WHERE event_id IN (${placeholders}) GROUP BY event_id`,
-      ...eventIds
-    );
-    for (const t of tRows) taskCountsByEvent[t.event_id] = Number(t.cnt) || 0;
-
     const appIds = rows.map((r) => r.id);
     const appPh = appIds.map(() => '?').join(',');
-    const sRows = await db.all(
-      `SELECT application_id, COUNT(DISTINCT task_id) AS cnt FROM task_submissions WHERE application_id IN (${appPh}) GROUP BY application_id`,
-      ...appIds
-    );
+    const [tRows, sRows, qRows] = await Promise.all([
+      db.all(
+        `SELECT event_id, COUNT(*) AS cnt FROM event_tasks WHERE event_id IN (${placeholders}) GROUP BY event_id`,
+        ...eventIds
+      ),
+      db.all(
+        `SELECT application_id, COUNT(DISTINCT task_id) AS cnt FROM task_submissions WHERE application_id IN (${appPh}) GROUP BY application_id`,
+        ...appIds
+      ),
+      db.all(
+        `SELECT application_id, item_name, SUM(count) AS total FROM quantity_logs WHERE application_id IN (${appPh}) GROUP BY application_id, item_name`,
+        ...appIds
+      ),
+    ]);
+    for (const t of tRows) taskCountsByEvent[t.event_id] = Number(t.cnt) || 0;
     for (const s of sRows) subCountsByApp[s.application_id] = Number(s.cnt) || 0;
-
-    const qRows = await db.all(
-      `SELECT application_id, item_name, SUM(count) AS total FROM quantity_logs WHERE application_id IN (${appPh}) GROUP BY application_id, item_name`,
-      ...appIds
-    );
     for (const q of qRows) {
       if (!qtyByApp[q.application_id]) qtyByApp[q.application_id] = [];
       qtyByApp[q.application_id].push(`${q.item_name}: ${q.total}`);
@@ -2278,10 +2281,12 @@ app.put('/api/admin/settings', need('admin'), route(async (req) => {
 }));
 
 app.get('/api/admin/workers', need('admin'), route(async () => {
-  const stats = await allWorkerStats();
-  const rows = await db.all(`
-    SELECT u.id, u.name, u.email, u.created_at, p.phone, p.city, p.avatar, p.updated_at AS profile_updated
-    FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE ${IS_CREW}`);
+  const [stats, rows] = await Promise.all([
+    allWorkerStats(),
+    db.all(`
+      SELECT u.id, u.name, u.email, u.created_at, p.phone, p.city, p.avatar, p.updated_at AS profile_updated
+      FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE ${IS_CREW}`),
+  ]);
   const workers = rows.map((w) => ({ ...w, stats: stats.get(w.id) }));
   workers.sort((a, b) => b.stats.rank.level - a.stats.rank.level || b.stats.avgStars - a.stats.avgStars
     || b.stats.ratedJobs - a.stats.ratedJobs);
@@ -2315,28 +2320,39 @@ app.get('/api/admin/workers/:id', need('admin'), route(async (req) => {
   const user = await db.get(`SELECT u.id, u.name, u.email, u.created_at FROM users u WHERE u.id = ? AND ${IS_CREW}`, req.params.id);
   if (!user) fail(404, 'Part-timer not found.');
 
-  const rawHistory = await db.all(`
-    SELECT a.id, a.event_id, a.status, a.batch_number, a.chosen_roles,
-           a.checkin_at, a.checkout_at, a.checkin_photo, a.checkout_photo, a.checkin_distance, a.checkout_outside,
-           a.briefing_checked_in_at, a.checklist_items, a.early_checkout_reason,
-           a.deduction, a.deduction_reason, a.bonus_amount, a.final_payout_amount, a.paid_at,
-           a.withdrawal_requested, a.withdrawal_reason,
-           e.title, e.category, e.start_at, e.end_at, e.call_time_min, e.location_name,
-           e.pay, e.pay_unit, e.checklists, e.batches, e.batch_schedules, e.slots,
-           r.stars, r.score_10, r.strengths, r.internal_positive_notes, r.internal_negative_notes,
-           r.punctuality, r.attitude, r.performance, r.comment
-    FROM applications a
-    JOIN events e ON e.id = a.event_id
-    LEFT JOIN ratings r ON r.application_id = a.id
-    WHERE a.worker_id = ?
-    ORDER BY e.start_at DESC`, user.id);
+  const [rawHistory, allSubs, allQtys, prof, stats, rankHistory] = await Promise.all([
+    db.all(`
+      SELECT a.id, a.event_id, a.status, a.batch_number, a.chosen_roles,
+             a.checkin_at, a.checkout_at, a.checkin_photo, a.checkout_photo, a.checkin_distance, a.checkout_outside,
+             a.briefing_checked_in_at, a.checklist_items, a.early_checkout_reason,
+             a.deduction, a.deduction_reason, a.bonus_amount, a.final_payout_amount, a.paid_at,
+             a.withdrawal_requested, a.withdrawal_reason,
+             e.title, e.category, e.start_at, e.end_at, e.call_time_min, e.location_name,
+             e.pay, e.pay_unit, e.checklists, e.batches, e.batch_schedules, e.slots,
+             r.stars, r.score_10, r.strengths, r.internal_positive_notes, r.internal_negative_notes,
+             r.punctuality, r.attitude, r.performance, r.comment
+      FROM applications a
+      JOIN events e ON e.id = a.event_id
+      LEFT JOIN ratings r ON r.application_id = a.id
+      WHERE a.worker_id = ?
+      ORDER BY e.start_at DESC`, user.id),
+    db.all('SELECT * FROM task_submissions WHERE worker_id = ?', user.id),
+    db.all('SELECT * FROM quantity_logs WHERE worker_id = ? ORDER BY created_at DESC', user.id),
+    getProfile(user.id),
+    workerStats(user.id),
+    db.all(`
+      SELECT rc.*, u.name AS changed_by_name, e.title AS event_title
+      FROM rank_changes rc
+      JOIN users u ON u.id = rc.changed_by_id
+      LEFT JOIN events e ON e.id = rc.event_id
+      WHERE rc.worker_id = ?
+      ORDER BY rc.created_at DESC`, user.id),
+  ]);
 
   const eventIds = [...new Set(rawHistory.map((h) => h.event_id))];
   const allTasks = eventIds.length
     ? await db.all(`SELECT * FROM event_tasks WHERE event_id IN (${eventIds.map(() => '?').join(',')}) ORDER BY COALESCE(due_min, 100000), position, id`, ...eventIds)
     : [];
-  const allSubs = await db.all('SELECT * FROM task_submissions WHERE worker_id = ?', user.id);
-  const allQtys = await db.all('SELECT * FROM quantity_logs WHERE worker_id = ? ORDER BY created_at DESC', user.id);
 
   let onTimeCount = 0;
   let lateCount = 0;
@@ -2420,16 +2436,10 @@ app.get('/api/admin/workers/:id', need('admin'), route(async (req) => {
 
   return {
     user,
-    profile: withoutPayDetails(await getProfile(user.id)),
-    stats: await workerStats(user.id),
+    profile: withoutPayDetails(prof),
+    stats,
     summary,
-    rankHistory: await db.all(`
-      SELECT rc.*, u.name AS changed_by_name, e.title AS event_title
-      FROM rank_changes rc
-      JOIN users u ON u.id = rc.changed_by_id
-      LEFT JOIN events e ON e.id = rc.event_id
-      WHERE rc.worker_id = ?
-      ORDER BY rc.created_at DESC`, user.id),
+    rankHistory,
     history,
   };
 }));
