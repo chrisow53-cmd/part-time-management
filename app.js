@@ -282,10 +282,30 @@ app.get('/api/me', route(async (req) => {
   if (!req.user) return { user: null, meta };
   const out = { user: req.user, meta };
   if (req.user.role === 'worker') {
-    out.profile = await getProfile(req.user.id);
-    out.profileComplete = profileComplete(out.profile);
-    out.stats = await workerStats(req.user.id);
-    const cfg = await getRatingSettings();
+    const opensThresholdIso = new Date(Date.now() + CHECKIN_OPENS_MIN * 6e4).toISOString();
+    const nowMs = Date.now();
+    const nowIsoStr = nowIso();
+    const [prof, stats, cfg, liveCandidates] = await Promise.all([
+      getProfile(req.user.id),
+      workerStats(req.user.id),
+      getRatingSettings(),
+      db.all(`
+        SELECT a.id, a.event_id, a.checkin_at, e.title, e.start_at, e.end_at
+        FROM applications a
+        JOIN events e ON e.id = a.event_id
+        WHERE a.worker_id = ?
+          AND a.status = 'approved'
+          AND a.checkout_at IS NULL
+          AND (
+            a.checkin_at IS NOT NULL
+            OR (e.start_at <= ? AND e.end_at >= ?)
+          )
+        ORDER BY (a.checkin_at IS NOT NULL) DESC, e.start_at ASC
+      `, req.user.id, opensThresholdIso, nowIsoStr),
+    ]);
+    out.profile = prof;
+    out.profileComplete = profileComplete(prof);
+    out.stats = stats;
     const completed = out.stats.completed || 0;
     const disabled = !cfg.show_worker_ratings;
     const locked = disabled || completed < cfg.rating_unlock_threshold;
@@ -300,22 +320,6 @@ app.get('/api/me', route(async (req) => {
       out.stats.avgStars = null;
       out.stats.avgScore10 = null;
     }
-    const opensThresholdIso = new Date(Date.now() + CHECKIN_OPENS_MIN * 6e4).toISOString();
-    const nowMs = Date.now();
-    const nowIsoStr = nowIso();
-    const liveCandidates = await db.all(`
-      SELECT a.id, a.event_id, a.checkin_at, e.title, e.start_at, e.end_at
-      FROM applications a
-      JOIN events e ON e.id = a.event_id
-      WHERE a.worker_id = ?
-        AND a.status = 'approved'
-        AND a.checkout_at IS NULL
-        AND (
-          a.checkin_at IS NOT NULL
-          OR (e.start_at <= ? AND e.end_at >= ?)
-        )
-      ORDER BY (a.checkin_at IS NOT NULL) DESC, e.start_at ASC
-    `, req.user.id, opensThresholdIso, nowIsoStr);
     out.liveShift = liveCandidates.find((r) => nowMs <= checkoutCutoffMs(r.end_at)) || null;
   }
   return out;
@@ -872,23 +876,23 @@ app.get('/api/my/shifts', need('worker'), route(async (req) => {
     WHERE a.worker_id = ?
     ORDER BY e.start_at DESC`, req.user.id);
 
-  // Photo tasks for the shifts this person is approved on, with what they already sent.
+  // Photo tasks, submissions, quantity logs, and rating settings in parallel.
   const eventIds = [...new Set(rows.filter((r) => r.status === 'approved').map((r) => r.event_id))];
-  const tasks = eventIds.length
-    ? await db.all(`SELECT * FROM event_tasks WHERE event_id IN (${eventIds.map(() => '?').join(',')})
-                    ORDER BY COALESCE(due_min, 100000), position, id`, ...eventIds)
-    : [];
-  const subs = await db.all('SELECT * FROM task_submissions WHERE worker_id = ?', req.user.id);
+  const appIds = rows.map((r) => r.id);
+  const [tasks, subs, qLogs, cfg] = await Promise.all([
+    eventIds.length
+      ? db.all(`SELECT * FROM event_tasks WHERE event_id IN (${eventIds.map(() => '?').join(',')})
+                ORDER BY COALESCE(due_min, 100000), position, id`, ...eventIds)
+      : [],
+    db.all('SELECT * FROM task_submissions WHERE worker_id = ?', req.user.id),
+    appIds.length
+      ? db.all(`SELECT * FROM quantity_logs WHERE application_id IN (${appIds.map(() => '?').join(',')}) ORDER BY created_at DESC`, ...appIds)
+      : [],
+    getRatingSettings(),
+  ]);
   const withTasks = (r) => (r.status !== 'approved' ? [] : tasks.filter((t) => t.event_id === r.event_id)
     .map((t) => ({ ...t, submission: subs.find((s) => s.task_id === t.id && s.application_id === r.id) || null })));
-
-  const appIds = rows.map((r) => r.id);
-  const qLogs = appIds.length
-    ? await db.all(`SELECT * FROM quantity_logs WHERE application_id IN (${appIds.map(() => '?').join(',')}) ORDER BY created_at DESC`, ...appIds)
-    : [];
   const withQty = (appId) => qLogs.filter((q) => q.application_id === appId);
-
-  const cfg = await getRatingSettings();
   const completedJobsCount = rows.filter((r) => r.status === 'approved' && r.checkout_at).length;
   const ratingsDisabled = !cfg.show_worker_ratings;
   const ratingsUnlocked = !ratingsDisabled && completedJobsCount >= cfg.rating_unlock_threshold;
