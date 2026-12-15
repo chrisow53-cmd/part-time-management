@@ -286,6 +286,12 @@ async function payoutsPage(view) {
 }
 
 const isLive = (e) => new Date(e.start_at) <= new Date() && new Date(e.end_at) > new Date();
+const isEnded = (e) => new Date(e.end_at) <= new Date();
+const eventStatusChip = (e) => (isEnded(e)
+  ? html`<span class="chip">Ended</span>`
+  : isLive(e)
+    ? html`<span class="chip chip-live">Live now</span>`
+    : statusChip(e.status));
 
 // ---------------------------------------------------------------- events list
 
@@ -300,7 +306,7 @@ async function eventsList(view) {
     <a class="card event-card" href="#/events/${e.id}">
       <div class="event-card-head">
         <h3>${e.title}</h3>
-        ${isLive(e) ? html`<span class="chip chip-live">Live now</span>` : statusChip(e.status)}
+        ${eventStatusChip(e)}
       </div>
       <div class="meta">
         <span class="meta-datetime">${raw(icons.clock)} ${fmtRange(e.start_at, e.end_at)}</span>
@@ -1532,7 +1538,7 @@ async function eventManage(view, id) {
       <div class="page-head">
         <div>
           <h1>${e.title}</h1>
-          <p class="muted">${e.is_urgent ? html`<span class="job-badge-urgent">Urgent</span> ` : ''}${isLive(e) ? html`<span class="chip chip-live">Live now</span> ` : ''}${statusChip(e.status)} · <span class="meta-datetime">${fmtRange(e.start_at, e.end_at)}</span></p>
+          <p class="muted">${!isEnded(e) && e.is_urgent ? html`<span class="job-badge-urgent">Urgent</span> ` : ''}${eventStatusChip(e)} · <span class="meta-datetime">${fmtRange(e.start_at, e.end_at)}</span></p>
         </div>
         <div class="row" style="flex-wrap: wrap; gap: 8px;">
           ${e.whatsapp_group_link ? html`
