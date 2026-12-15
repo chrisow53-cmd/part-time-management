@@ -2403,7 +2403,10 @@ select.input-locked {
 
 @media (max-width: 680px) {
   .payouts-summary-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .payouts-summary-grid .payouts-stat:nth-child(3) {
+    grid-column: 1 / -1;
   }
 }
 
