@@ -1151,7 +1151,7 @@ app.post('/api/applications/:id/tasks/:taskId', need('worker'), route(async (req
 async function chatEvent(req) {
   const event = await db.get('SELECT id, title, admin_id, start_at, end_at, location_name FROM events WHERE id = ?', req.params.id);
   if (!event) fail(404, 'Event not found.');
-  if (event.admin_id !== req.user.id) {
+  if (req.user.role !== 'admin' && event.admin_id !== req.user.id) {
     const member = await db.get("SELECT 1 FROM applications WHERE event_id = ? AND worker_id = ? AND status = 'approved'",
       event.id, req.user.id);
     if (!member) fail(403, 'Only the organiser and approved crew can see this group.');
@@ -1322,19 +1322,19 @@ function readEvent(b) {
 }
 
 async function ownEvent(req, id = req.params.id) {
-  const event = await db.get('SELECT * FROM events WHERE id = ? AND admin_id = ?', id, req.user.id);
+  const event = await db.get('SELECT * FROM events WHERE id = ?', id);
   if (!event) fail(404, 'Event not found.');
   return event;
 }
 
-app.get('/api/admin/events', need('admin'), route(async (req) => ({
+app.get('/api/admin/events', need('admin'), route(async () => ({
   events: await db.all(`
     SELECT e.*,
       (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'approved') AS approved_count,
       (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'pending') AS pending_count,
       (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'waitlisted') AS waitlist_count,
       (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.checkin_at IS NOT NULL) AS checked_in_count
-    FROM events e WHERE e.admin_id = ? ORDER BY e.start_at DESC`, req.user.id),
+    FROM events e ORDER BY e.start_at DESC`),
 })));
 
 app.post('/api/admin/events', need('admin'), route(async (req) => {
@@ -1670,9 +1670,8 @@ app.post('/api/admin/applications/bulk-paid', need('admin'), route(async (req) =
   const owned = await db.all(`
     SELECT a.id
     FROM applications a
-    JOIN events e ON e.id = a.event_id
-    WHERE a.id IN (${placeholders}) AND e.admin_id = ? AND a.status = 'approved'
-  `, ...ids, req.user.id);
+    WHERE a.id IN (${placeholders}) AND a.status = 'approved'
+  `, ...ids);
   const ownedIds = owned.map((r) => r.id);
   if (!ownedIds.length) fail(404, 'No matching approved shifts found.');
   const ownedPh = ownedIds.map(() => '?').join(',');
@@ -1904,9 +1903,9 @@ app.get('/api/admin/events/:id/export/payouts.xls', need('admin'), async (req, r
   }
 });
 
-async function getUnpaidPayoutRows(organiserId, { eventId = null } = {}) {
+async function getUnpaidPayoutRows(_organiserId, { eventId = null } = {}) {
   const nowIsoStr = nowIso();
-  const params = [organiserId, nowIsoStr];
+  const params = [nowIsoStr];
   let whereExtra = '';
   if (eventId) {
     whereExtra += ' AND e.id = ?';
@@ -1921,8 +1920,7 @@ async function getUnpaidPayoutRows(organiserId, { eventId = null } = {}) {
     JOIN events e ON e.id = a.event_id
     JOIN users u ON u.id = a.worker_id
     LEFT JOIN profiles p ON p.user_id = a.worker_id
-    WHERE e.admin_id = ?
-      AND a.status = 'approved'
+    WHERE a.status = 'approved'
       AND a.paid_at IS NULL
       AND e.end_at <= ?
       ${whereExtra}
