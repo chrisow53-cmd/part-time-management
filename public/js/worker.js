@@ -2396,8 +2396,34 @@ async function profile(view) {
     } catch (err) { toast(err.message, 'error'); }
   };
 
+  const focusMissing = (el, msg) => {
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('field-missing-highlight');
+      setTimeout(() => el.classList.remove('field-missing-highlight'), 2200);
+      if (typeof el.focus === 'function' && ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) {
+        el.focus({ preventScroll: true });
+      }
+    }
+    toast(msg, 'error');
+  };
+
   $('#pf').onsubmit = (ev) => {
     ev.preventDefault();
+    const els = ev.target.elements;
+    if (!p.avatar && !avatarData) return focusMissing($('#av-drop'), 'Please upload your Profile Photo.');
+    if (!state.user.name_locked && els.name && !els.name.value.trim()) return focusMissing(els.name, 'Please enter your Full Name.');
+    if (els.email && !els.email.value.trim()) return focusMissing(els.email, 'Please enter your Email address.');
+    if (els.phone && !els.phone.value.trim()) return focusMissing(els.phone, 'Please enter your Phone number.');
+    if (els.city && !els.city.value.trim()) return focusMissing(els.city, 'Please enter your City / area.');
+    if (!p.ic_front && !icFrontData) return focusMissing($('#ic-front-drop'), 'Please upload your Malaysian IC (Front) photo.');
+    if (!p.ic_back && !icBackData) return focusMissing($('#ic-back-drop'), 'Please upload your Malaysian IC (Back) photo.');
+    if (!p.body_front && !bodyFrontData) return focusMissing($('#body-front-drop'), 'Please upload your Full-Body Photo (Front).');
+    if (!p.body_back && !bodyBackData) return focusMissing($('#body-back-drop'), 'Please upload your Full-Body Photo (Back).');
+    if ((!p.resume || removeResume) && !resumeData) return focusMissing($('#resume-box'), 'Please upload your Resume / CV (required).');
+    if (els.bank_name && !els.bank_name.value) return focusMissing(els.bank_name, 'Please select your Bank.');
+    if (els.bank_account_no && !els.bank_account_no.value.trim()) return focusMissing(els.bank_account_no, 'Please enter your Bank Account number.');
+
     const pendingCertName = $('#new-cert-name')?.value?.trim();
     if (pendingCertName && !certsList.some((c) => c.name === pendingCertName)) {
       certsList.push({

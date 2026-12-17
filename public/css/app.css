@@ -2607,3 +2607,11 @@ select.input-locked {
   background: #10b981;
   flex-shrink: 0;
 }
+
+.field-missing-highlight {
+  outline: 2px solid #f59e0b !important;
+  outline-offset: 3px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.18);
+  transition: box-shadow 0.2s ease;
+}
