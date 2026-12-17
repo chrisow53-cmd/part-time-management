@@ -1,4 +1,4 @@
-import { state, api, html, mount, $, $$, avatar, rankBadge, toast, initQuickAddChips } from './ui.js';
+import { state, api, clearApiCache, html, mount, $, $$, avatar, rankBadge, toast, initQuickAddChips } from './ui.js';
 import { renderAuth } from './auth.js';
 import * as admin from './admin.js';
 import * as worker from './worker.js';
@@ -25,10 +25,13 @@ function getNav(role) {
   return base;
 }
 
-export async function refreshMe() {
-  const me = await api('/api/me');
+export function applyMe(me) {
   Object.assign(state, { user: me.user, meta: me.meta, profile: me.profile || null,
     profileComplete: !!me.profileComplete, stats: me.stats || null, liveShift: me.liveShift || null });
+}
+
+export async function refreshMe() {
+  applyMe(await api('/api/me'));
 }
 
 function shell() {
@@ -54,6 +57,7 @@ function shell() {
   if (sw) sw.onclick = () => switchRole(role === 'admin' ? 'worker' : 'admin');
   $('#logout').onclick = async () => {
     await api('/api/auth/logout', { method: 'POST' });
+    clearApiCache();
     state.user = null;
     location.hash = '';
     render();
@@ -62,8 +66,9 @@ function shell() {
 
 /** Flip this account between organiser and part-timer mode. */
 export async function switchRole(role) {
-  await api('/api/auth/role', { method: 'POST', body: { role } });
-  await refreshMe();
+  const res = await api('/api/auth/role', { method: 'POST', body: { role } });
+  if (res.me) applyMe(res.me);
+  else await refreshMe();
   toast(role === 'admin' ? 'Switched to organiser view' : 'Switched to part-timer view');
   if (location.hash === '#/') render();
   else location.hash = '#/';

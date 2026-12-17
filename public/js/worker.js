@@ -1,5 +1,5 @@
 import {
-  state, api, html, raw, mount, $, $$, busy, toast, modal, confirmDialog, icons,
+  state, api, cachedApi, html, raw, mount, $, $$, busy, toast, modal, confirmDialog, icons,
   fmtRange, fmtDateTime, fmtTime, fmtDate, payLabel, money, fmtDistance, relTime,
   rankBadge, rankByKey, stars, avatar, statusChip, empty,
   fileToDataUrl, compressImage, getPosition, gpsErrorGuideHtml, distanceMeters, tagChips, termsBlock, payDueDate, splitTags, tagMatches,
@@ -41,8 +41,8 @@ export const GEAR_ITEMS = STANDARD_CERTS.map(c => ({ key: c.name, label: c.name,
 
 // ---------------------------------------------------------------- find jobs
 
-async function jobs(view) {
-  const { events } = await api('/api/events');
+async function jobs(view, prefetched) {
+  const { events } = prefetched || await cachedApi('/api/events', (fresh) => jobs(view, fresh));
   const card = (e) => {
     const batchSchedules = Array.isArray(e.batch_schedules) ? e.batch_schedules : [];
     const batchCounts = e.batch_counts || {};
@@ -333,8 +333,8 @@ let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
 let selectedDate = null; // 'YYYY-MM-DD' or null
 
-async function shifts(view, { liveMode = false } = {}) {
-  const data = await api('/api/my/shifts');
+async function shifts(view, { liveMode = false, prefetched } = {}) {
+  const data = prefetched || await cachedApi('/api/my/shifts', (fresh) => shifts(view, { liveMode, prefetched: fresh }));
   const all = data.shifts || [];
   const now = Date.now();
   const opensMs = state.meta.checkinOpensMin * 6e4;
@@ -1984,9 +1984,9 @@ function proofFlow(s, kind, onDone, earlyReason) {
 
 // ---------------------------------------------------------------- rank
 
-async function rank(view) {
-  await refreshMe();
-  const { feedback } = await api('/api/my/shifts');
+async function rank(view, prefetched) {
+  if (!state.stats) await refreshMe();
+  const { feedback } = prefetched || await cachedApi('/api/my/shifts', (fresh) => rank(view, fresh));
   const st = state.stats;
   const r = st.rank;
   const ranks = state.meta.ranks;

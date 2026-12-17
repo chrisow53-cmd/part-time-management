@@ -48,7 +48,7 @@ app.use(express.json({ limit: '4.4mb' }));
 app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders(res, filePath) {
     if (filePath.endsWith('.js') || filePath.endsWith('.css') || filePath.endsWith('.html')) {
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=300');
     }
   },
 }));
@@ -266,28 +266,18 @@ app.post('/api/auth/logout', route(async (req, res) => {
   return { ok: true };
 }));
 
-// Organiser accounts can switch into part-timer view and back.
-// Part-timer accounts can never reach organiser view.
-app.post('/api/auth/role', need(), route(async (req) => {
-  const role = req.body.role;
-  if (!['admin', 'worker'].includes(role)) fail(400, 'Unknown role.');
-  if (!req.user.can_organise) fail(403, 'Only organiser accounts can switch views.');
-  await db.run('UPDATE users SET role = ? WHERE id = ?', role, req.user.id);
-  return { ok: true };
-}));
-
-app.get('/api/me', route(async (req) => {
+async function buildMePayload(user) {
   const meta = { currency: CURRENCY, ranks: RANKS, checkinOpensMin: CHECKIN_OPENS_MIN, defaultTerms: DEFAULT_TERMS,
     defaultDeductions: DEFAULT_DEDUCTIONS, payMethods: PAY_METHODS, banks: BANKS };
-  if (!req.user) return { user: null, meta };
-  const out = { user: req.user, meta };
-  if (req.user.role === 'worker') {
+  if (!user) return { user: null, meta };
+  const out = { user, meta };
+  if (user.role === 'worker') {
     const opensThresholdIso = new Date(Date.now() + CHECKIN_OPENS_MIN * 6e4).toISOString();
     const nowMs = Date.now();
     const nowIsoStr = nowIso();
     const [prof, stats, cfg, liveCandidates] = await Promise.all([
-      getProfile(req.user.id),
-      workerStats(req.user.id),
+      getProfile(user.id),
+      workerStats(user.id),
       getRatingSettings(),
       db.all(`
         SELECT a.id, a.event_id, a.checkin_at, a.batch_number, e.title, e.start_at, e.end_at, e.batches, e.batch_schedules
@@ -297,7 +287,7 @@ app.get('/api/me', route(async (req) => {
           AND a.status = 'approved'
           AND a.checkout_at IS NULL
         ORDER BY (a.checkin_at IS NOT NULL) DESC, e.start_at ASC
-      `, req.user.id),
+      `, user.id),
     ]);
     out.profile = prof;
     out.profileComplete = profileComplete(prof);
@@ -325,7 +315,20 @@ app.get('/api/me', route(async (req) => {
       : null;
   }
   return out;
+}
+
+// Organiser accounts can switch into part-timer view and back.
+// Part-timer accounts can never reach organiser view.
+app.post('/api/auth/role', need(), route(async (req) => {
+  const role = req.body.role;
+  if (!['admin', 'worker'].includes(role)) fail(400, 'Unknown role.');
+  if (!req.user.can_organise) fail(403, 'Only organiser accounts can switch views.');
+  await db.run('UPDATE users SET role = ? WHERE id = ?', role, req.user.id);
+  req.user.role = role;
+  return { ok: true, me: await buildMePayload(req.user) };
 }));
+
+app.get('/api/me', route(async (req) => buildMePayload(req.user)));
 
 // ---------- private files (photos, resumes) ----------
 
@@ -550,9 +553,7 @@ const withoutPayDetails = (p) => (p ? Object.fromEntries(Object.entries(p).filte
 app.get('/api/events', need('worker'), route(async (req) => {
   const [rows, myApps] = await Promise.all([
     db.all(`
-      SELECT e.*, u.name AS organiser,
-        (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'approved') AS approved_count,
-        (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'waitlisted') AS waitlist_count
+      SELECT e.*, u.name AS organiser
       FROM events e
       JOIN users u ON u.id = e.admin_id
       WHERE e.end_at > ? AND (
@@ -578,10 +579,13 @@ app.get('/api/events', need('worker'), route(async (req) => {
 
   const listings = [];
   for (const e of rows) {
+    const eventAgg = batchAgg.filter((x) => x.event_id === e.id);
+    e.approved_count = eventAgg.reduce((s, x) => s + Number(x.approved_count || 0), 0);
+    e.waitlist_count = eventAgg.reduce((s, x) => s + Number(x.waitlist_count || 0), 0);
     const batchSchedules = parseBatchSchedules(e);
     const batchCounts = {};
     for (const b of batchSchedules) {
-      const agg = batchAgg.find((x) => x.event_id === e.id && Number(x.batch_number) === b.batch);
+      const agg = eventAgg.find((x) => Number(x.batch_number) === b.batch);
       batchCounts[b.batch] = {
         approved_count: Number(agg?.approved_count || 0),
         waitlist_count: Number(agg?.waitlist_count || 0),
@@ -1358,15 +1362,32 @@ async function ownEvent(req, id = req.params.id) {
   return event;
 }
 
-app.get('/api/admin/events', need('admin'), route(async () => ({
-  events: await db.all(`
-    SELECT e.*,
-      (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'approved') AS approved_count,
-      (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'pending') AS pending_count,
-      (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'waitlisted') AS waitlist_count,
-      (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.checkin_at IS NOT NULL) AS checked_in_count
-    FROM events e ORDER BY e.start_at DESC`),
-})));
+app.get('/api/admin/events', need('admin'), route(async () => {
+  const [events, counts] = await Promise.all([
+    db.all('SELECT * FROM events ORDER BY start_at DESC'),
+    db.all(`
+      SELECT event_id,
+        SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved_count,
+        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
+        SUM(CASE WHEN status = 'waitlisted' THEN 1 ELSE 0 END) AS waitlist_count,
+        SUM(CASE WHEN checkin_at IS NOT NULL THEN 1 ELSE 0 END) AS checked_in_count
+      FROM applications
+      GROUP BY event_id`),
+  ]);
+  const byEvent = new Map(counts.map((c) => [c.event_id, c]));
+  return {
+    events: events.map((e) => {
+      const c = byEvent.get(e.id);
+      return {
+        ...e,
+        approved_count: Number(c?.approved_count || 0),
+        pending_count: Number(c?.pending_count || 0),
+        waitlist_count: Number(c?.waitlist_count || 0),
+        checked_in_count: Number(c?.checked_in_count || 0),
+      };
+    }),
+  };
+}));
 
 app.post('/api/admin/events', need('admin'), route(async (req) => {
   const e = readEvent(req.body);

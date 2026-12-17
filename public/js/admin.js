@@ -1,5 +1,5 @@
 import {
-  state, api, html, raw, mount, $, $$, busy, toast, modal, confirmDialog, icons,
+  state, api, cachedApi, html, raw, mount, $, $$, busy, toast, modal, confirmDialog, icons,
   fmtRange, fmtDateTime, fmtTime, fmtDate, payLabel, money, fmtDistance, toLocalInput, relTime,
   rankBadge, rankByKey, stars, avatar, statusChip, empty, tagChips, termsBlock, lateMinutes,
   taskDueLabel, taskDueAt, taskLate,
@@ -30,7 +30,7 @@ async function payoutsPage(view) {
   let query = '';
   const selectedIds = new Set();
 
-  const data = await api('/api/admin/unpaid-payouts');
+  const data = await cachedApi('/api/admin/unpaid-payouts');
   const allItems = data.items || [];
   const eventsList = data.events || [];
 
@@ -295,8 +295,8 @@ const eventStatusChip = (e) => (isEnded(e)
 
 // ---------------------------------------------------------------- events list
 
-async function eventsList(view) {
-  const { events } = await api('/api/admin/events');
+async function eventsList(view, prefetched) {
+  const { events } = prefetched || await cachedApi('/api/admin/events', (fresh) => eventsList(view, fresh));
   const now = new Date();
   const upcoming = events.filter((e) => new Date(e.end_at) > now).reverse();
   const past = events.filter((e) => new Date(e.end_at) <= now);
@@ -2444,8 +2444,8 @@ function rankChangeModal({ workerId, workerName, fromLabel, targetRank, onDone, 
 
 async function crewList(view) {
   const [{ workers }, settings] = await Promise.all([
-    api('/api/admin/workers'),
-    api('/api/admin/settings'),
+    cachedApi('/api/admin/workers'),
+    cachedApi('/api/admin/settings'),
   ]);
   const ranks = state.meta.ranks;
   const counts = Object.fromEntries(ranks.map((r) => [r.key, workers.filter((w) => w.stats.rank.key === r.key).length]));

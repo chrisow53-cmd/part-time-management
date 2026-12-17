@@ -32,6 +32,12 @@ export function spinner(label = 'Loading…', size = 22) {
   </div>`;
 }
 
+const _getCache = new Map();
+export function clearApiCache(prefix) {
+  if (!prefix) { _getCache.clear(); return; }
+  for (const k of _getCache.keys()) { if (k.startsWith(prefix)) _getCache.delete(k); }
+}
+
 export async function api(url, { method = 'GET', body } = {}) {
   activeRequests++;
   setGlobalLoading(true);
@@ -48,11 +54,41 @@ export async function api(url, { method = 'GET', body } = {}) {
       err.status = res.status;
       throw err;
     }
+    if (method !== 'GET') clearApiCache();
     return data;
   } finally {
     activeRequests = Math.max(0, activeRequests - 1);
     if (activeRequests === 0) setGlobalLoading(false);
   }
+}
+
+/**
+ * Stale-while-revalidate GET helper for tab views: returns cached data immediately (0ms)
+ * and silently refreshes in the background when older than 2s.
+ */
+export async function cachedApi(url, onRefresh) {
+  const entry = _getCache.get(url);
+  if (entry) {
+    if (Date.now() - entry.at > 2000) {
+      const startHash = location.hash;
+      fetch(url, { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((fresh) => {
+          if (!fresh) return;
+          const json = JSON.stringify(fresh);
+          const changed = json !== entry.json;
+          _getCache.set(url, { data: fresh, json, at: Date.now() });
+          if (changed && typeof onRefresh === 'function' && location.hash === startHash && !document.querySelector('.modal-backdrop')) {
+            onRefresh(fresh);
+          }
+        })
+        .catch(() => {});
+    }
+    return entry.data;
+  }
+  const data = await api(url);
+  _getCache.set(url, { data, json: JSON.stringify(data), at: Date.now() });
+  return data;
 }
 
 // ---- toasts ----
