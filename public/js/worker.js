@@ -117,7 +117,29 @@ function jobModal(e, onDone) {
     ? batchSchedules.reduce((sum, b) => sum + Math.max(0, b.slots - (batchCounts[b.batch]?.approved_count || 0)), 0)
     : e.slots - e.approved_count;
   const locked = levelOf(e.min_rank) > myLevel();
-  const applied = e.my_status && e.my_status !== 'cancelled';
+  const myApps = Array.isArray(e.my_applications) && e.my_applications.length
+    ? e.my_applications
+    : (e.my_status && e.my_status !== 'cancelled' ? [{ status: e.my_status, batch_number: e.my_batch || 1, chosen_roles: e.my_roles }] : []);
+  const batchOverlaps = (b1, b2) => {
+    const s1 = new Date(b1.start_at).getTime(), e1 = new Date(b1.end_at).getTime();
+    const s2 = new Date(b2.start_at).getTime(), e2 = new Date(b2.end_at).getTime();
+    return !(e1 <= s2 || s1 >= e2);
+  };
+  const batchStates = batchSchedules.map((b) => {
+    const own = myApps.find((a) => Number(a.batch_number || 1) === b.batch);
+    if (own) return { batch: b.batch, state: 'applied', label: `Applied (${own.status})` };
+    const conflictApp = myApps.find((a) => {
+      const ob = batchSchedules.find((x) => x.batch === Number(a.batch_number || 1));
+      return ob && batchOverlaps(b, ob);
+    });
+    if (conflictApp) {
+      const ob = batchSchedules.find((x) => x.batch === Number(conflictApp.batch_number || 1));
+      return { batch: b.batch, state: 'conflict', label: `Overlaps ${ob?.label || `Batch ${conflictApp.batch_number}`}` };
+    }
+    return { batch: b.batch, state: 'open', label: '' };
+  });
+  const firstOpenIdx = hasMultiBatches ? batchStates.findIndex((x) => x.state === 'open') : (myApps.length ? -1 : 0);
+  const applied = hasMultiBatches ? firstOpenIdx === -1 : myApps.length > 0;
   const callMin = e.call_time_min || 30;
   const callTime = new Date(new Date(e.start_at).getTime() - callMin * 6e4);
 
@@ -211,13 +233,19 @@ function jobModal(e, onDone) {
                 const c = batchCounts[b.batch] || { approved_count: 0, waitlist_count: 0 };
                 const bLeft = Math.max(0, b.slots - c.approved_count);
                 const bCall = new Date(new Date(b.start_at).getTime() - callMin * 6e4);
+                const bState = batchStates[idx];
+                const isDisabled = bState.state !== 'open';
                 return html`
-                  <label class="batch-pick-card">
-                    <input type="radio" name="batch_number" value="${b.batch}" ${idx === 0 ? 'checked' : ''} data-batch-left="${bLeft}" data-batch-roles="${b.roles || ''}">
+                  <label class="batch-pick-card" style="${isDisabled ? 'opacity:0.55;cursor:not-allowed;' : ''}">
+                    <input type="radio" name="batch_number" value="${b.batch}" ${idx === firstOpenIdx ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} data-batch-left="${bLeft}" data-batch-roles="${b.roles || ''}">
                     <div class="batch-pick-body">
                       <div class="row-between" style="align-items:center;">
                         <b>${b.label}</b>
-                        <span class="chip ${bLeft <= 0 ? 'chip-waitlisted' : 'chip-open'}">${bLeft <= 0 ? `Waitlist (${c.waitlist_count || 0})` : `${bLeft} slot${bLeft === 1 ? '' : 's'} left`}</span>
+                        ${bState.state === 'applied'
+                          ? html`<span class="chip chip-approved">${bState.label}</span>`
+                          : bState.state === 'conflict'
+                            ? html`<span class="chip chip-rejected">${bState.label}</span>`
+                            : html`<span class="chip ${bLeft <= 0 ? 'chip-waitlisted' : 'chip-open'}">${bLeft <= 0 ? `Waitlist (${c.waitlist_count || 0})` : `${bLeft} slot${bLeft === 1 ? '' : 's'} left`}</span>`}
                       </div>
                       ${b.roles ? html`<span class="small">Role / Skills: <b>${b.roles}</b></span>` : ''}
                       <span class="small">${fmtRange(b.start_at, b.end_at)}</span>
@@ -253,8 +281,8 @@ function jobModal(e, onDone) {
       const batchRolesStr = chosen?.dataset?.batchRoles || '';
       const rolePool = batchRolesStr ? splitTags(batchRolesStr) : (!e.is_multi_role && e.skills ? splitTags(e.skills) : []);
       if (rolePool.length) {
-        mount(roleBox, html`<div class="field"><span class="label">Which role do you want?</span>
-          <div class="tag-pick">${rolePool.map((s) => html`<label class="tag-opt"><input type="checkbox" name="role" value="${s}" ${rolePool.length === 1 ? 'checked' : ''}><span>${s}</span></label>`)}</div></div>`);
+        mount(roleBox, html`<div class="field"><span class="label">Which role do you want? (Pick 1)</span>
+          <div class="tag-pick">${rolePool.map((s, rIdx) => html`<label class="tag-opt"><input type="radio" name="role" value="${s}" ${rolePool.length === 1 || rIdx === 0 ? 'checked' : ''}><span>${s}</span></label>`)}</div></div>`);
       } else {
         mount(roleBox, '');
       }

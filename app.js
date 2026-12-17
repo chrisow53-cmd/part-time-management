@@ -548,18 +548,23 @@ const withoutPayDetails = (p) => (p ? Object.fromEntries(Object.entries(p).filte
 // ---------- part-timer: jobs ----------
 
 app.get('/api/events', need('worker'), route(async (req) => {
-  const rows = await db.all(`
-    SELECT e.*, u.name AS organiser,
-      (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'approved') AS approved_count,
-      (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'waitlisted') AS waitlist_count,
-      my.id AS my_app_id, my.status AS my_status, my.chosen_roles AS my_roles,
-      my.batch_number AS my_batch,
-      my.withdrawal_requested, my.replacement_status
-    FROM events e
-    JOIN users u ON u.id = e.admin_id
-    LEFT JOIN applications my ON my.event_id = e.id AND my.worker_id = ?
-    WHERE e.end_at > ? AND (e.status = 'open' OR my.id IS NOT NULL)
-    ORDER BY COALESCE(e.is_urgent, 0) DESC, e.urgent_reposted_at DESC, e.start_at ASC`, req.user.id, nowIso());
+  const [rows, myApps] = await Promise.all([
+    db.all(`
+      SELECT e.*, u.name AS organiser,
+        (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'approved') AS approved_count,
+        (SELECT COUNT(*) FROM applications a WHERE a.event_id = e.id AND a.status = 'waitlisted') AS waitlist_count
+      FROM events e
+      JOIN users u ON u.id = e.admin_id
+      WHERE e.end_at > ? AND (
+        e.status = 'open'
+        OR EXISTS (SELECT 1 FROM applications a WHERE a.event_id = e.id AND a.worker_id = ?)
+      )
+      ORDER BY COALESCE(e.is_urgent, 0) DESC, e.urgent_reposted_at DESC, e.start_at ASC`, nowIso(), req.user.id),
+    db.all(`
+      SELECT id, event_id, status, chosen_roles, batch_number, withdrawal_requested, replacement_status
+      FROM applications
+      WHERE worker_id = ? AND status != 'cancelled'`, req.user.id),
+  ]);
 
   const batchAgg = rows.length
     ? await db.all(`
@@ -583,8 +588,17 @@ app.get('/api/events', need('worker'), route(async (req) => {
         slots: b.slots,
       };
     }
+    const eventApps = myApps.filter((a) => a.event_id === e.id);
+    const firstApp = eventApps[0] || null;
     const baseEvent = {
       ...e,
+      my_app_id: firstApp?.id || null,
+      my_status: firstApp?.status || null,
+      my_roles: firstApp?.chosen_roles || null,
+      my_batch: firstApp?.batch_number || null,
+      withdrawal_requested: firstApp?.withdrawal_requested || 0,
+      replacement_status: firstApp?.replacement_status || null,
+      my_applications: eventApps,
       batch_schedules: batchSchedules,
       batch_counts: batchCounts,
       my_batch: e.my_batch || 1,
@@ -651,17 +665,20 @@ app.post('/api/events/:id/apply', need('worker'), route(async (req) => {
 
   if (new Date(batchStart) <= new Date()) fail(400, `${chosenBatch.label} has already started.`);
 
-  // Prevent holding two confirmed shifts that overlap in date and time
-  const overlap = await db.get(`
-    SELECT a.id, e.title, e.start_at, e.end_at
+  // Prevent holding two confirmed shifts (across other events) that overlap in date and time
+  const otherApproved = await db.all(`
+    SELECT a.id, a.batch_number, e.title, e.start_at, e.end_at, e.batches, e.batch_schedules
     FROM applications a
     JOIN events e ON e.id = a.event_id
-    WHERE a.worker_id = ?
-      AND a.status = 'approved'
-      AND e.id != ?
-      AND NOT (e.end_at <= ? OR e.start_at >= ?)
-    LIMIT 1`,
-    req.user.id, event.id, batchStart, batchEnd);
+    WHERE a.worker_id = ? AND a.status = 'approved' AND e.id != ?`,
+    req.user.id, event.id);
+  const bStartMs = new Date(batchStart).getTime();
+  const bEndMs = new Date(batchEnd).getTime();
+  const overlap = otherApproved.map((row) => resolveBatchTiming(row)).find((r) => {
+    const rs = new Date(r.start_at).getTime();
+    const re = new Date(r.end_at).getTime();
+    return !(re <= bStartMs || rs >= bEndMs);
+  });
   if (overlap) {
     fail(400, `Schedule Conflict: You already have an approved shift ("${overlap.title}") scheduled during this time (${new Date(overlap.start_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${new Date(overlap.end_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}). You cannot hold overlapping shifts.`);
   }
@@ -672,9 +689,21 @@ app.post('/api/events/:id/apply', need('worker'), route(async (req) => {
     fail(403, `This event needs rank ${required.name} or above. You are ${stats.rank.name}.`);
   }
 
-  const existing = await db.get('SELECT * FROM applications WHERE event_id = ? AND worker_id = ?', event.id, req.user.id);
+  const eventApps = await db.all('SELECT * FROM applications WHERE event_id = ? AND worker_id = ?', event.id, req.user.id);
+  const activeApps = eventApps.filter((a) => a.status !== 'cancelled');
+  if (activeApps.some((a) => Number(a.batch_number || 1) === chosenBatch.batch)) {
+    fail(409, `You have already applied to ${chosenBatch.label}.`);
+  }
+  const sameEventConflict = activeApps.map((a) => resolveBatchTiming({ ...event, batch_number: a.batch_number })).find((r) => {
+    const rs = new Date(r.start_at).getTime();
+    const re = new Date(r.end_at).getTime();
+    return !(re <= bStartMs || rs >= bEndMs);
+  });
+  if (sameEventConflict) {
+    fail(400, `Schedule Conflict: ${sameEventConflict.batch_label} overlaps in time with ${chosenBatch.label}. You cannot apply for both.`);
+  }
+  const existing = eventApps.find((a) => a.status === 'cancelled' && Number(a.batch_number || 1) === chosenBatch.batch) || null;
   const note = text(req.body.note, 500);
-  if (existing && existing.status !== 'cancelled') fail(409, 'You have already applied to this event.');
 
   // Pick roles (from chosen batch's roles if defined, otherwise from event skills) and languages
   const rolePool = chosenBatch.roles || event.skills;
