@@ -290,18 +290,14 @@ app.get('/api/me', route(async (req) => {
       workerStats(req.user.id),
       getRatingSettings(),
       db.all(`
-        SELECT a.id, a.event_id, a.checkin_at, e.title, e.start_at, e.end_at
+        SELECT a.id, a.event_id, a.checkin_at, a.batch_number, e.title, e.start_at, e.end_at, e.batches, e.batch_schedules
         FROM applications a
         JOIN events e ON e.id = a.event_id
         WHERE a.worker_id = ?
           AND a.status = 'approved'
           AND a.checkout_at IS NULL
-          AND (
-            a.checkin_at IS NOT NULL
-            OR (e.start_at <= ? AND e.end_at >= ?)
-          )
         ORDER BY (a.checkin_at IS NOT NULL) DESC, e.start_at ASC
-      `, req.user.id, opensThresholdIso, nowIsoStr),
+      `, req.user.id),
     ]);
     out.profile = prof;
     out.profileComplete = profileComplete(prof);
@@ -320,7 +316,13 @@ app.get('/api/me', route(async (req) => {
       out.stats.avgStars = null;
       out.stats.avgScore10 = null;
     }
-    out.liveShift = liveCandidates.find((r) => nowMs <= checkoutCutoffMs(r.end_at)) || null;
+    const resolvedLive = liveCandidates
+      .map((r) => resolveBatchTiming(r))
+      .find((r) => nowMs <= checkoutCutoffMs(r.end_at)
+        && (r.checkin_at || (r.start_at <= opensThresholdIso && r.end_at >= nowIsoStr)));
+    out.liveShift = resolvedLive
+      ? { id: resolvedLive.id, event_id: resolvedLive.event_id, checkin_at: resolvedLive.checkin_at, title: resolvedLive.title, start_at: resolvedLive.start_at, end_at: resolvedLive.end_at }
+      : null;
   }
   return out;
 }));
