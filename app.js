@@ -210,6 +210,24 @@ function resolveBatchTiming(row) {
   };
 }
 
+async function findApprovedOverlap(workerId, startAt, endAt, excludeAppId = null) {
+  const targetStart = new Date(startAt).getTime();
+  const targetEnd = new Date(endAt).getTime();
+  const rows = await db.all(`
+    SELECT a.id, a.event_id, a.batch_number, e.title, e.start_at, e.end_at, e.batches, e.batch_schedules
+    FROM applications a
+    JOIN events e ON e.id = a.event_id
+    WHERE a.worker_id = ? AND a.status = 'approved'`, workerId);
+  return rows
+    .filter((r) => excludeAppId == null || r.id !== excludeAppId)
+    .map((r) => resolveBatchTiming(r))
+    .find((r) => {
+      const rs = new Date(r.start_at).getTime();
+      const re = new Date(r.end_at).getTime();
+      return !(re <= targetStart || rs >= targetEnd);
+    });
+}
+
 // ---------- auth ----------
 
 app.use(async (req, _res, next) => {
@@ -670,19 +688,9 @@ app.post('/api/events/:id/apply', need('worker'), route(async (req) => {
   if (new Date(batchStart) <= new Date()) fail(400, `${chosenBatch.label} has already started.`);
 
   // Prevent holding two confirmed shifts (across other events) that overlap in date and time
-  const otherApproved = await db.all(`
-    SELECT a.id, a.batch_number, e.title, e.start_at, e.end_at, e.batches, e.batch_schedules
-    FROM applications a
-    JOIN events e ON e.id = a.event_id
-    WHERE a.worker_id = ? AND a.status = 'approved' AND e.id != ?`,
-    req.user.id, event.id);
   const bStartMs = new Date(batchStart).getTime();
   const bEndMs = new Date(batchEnd).getTime();
-  const overlap = otherApproved.map((row) => resolveBatchTiming(row)).find((r) => {
-    const rs = new Date(r.start_at).getTime();
-    const re = new Date(r.end_at).getTime();
-    return !(re <= bStartMs || rs >= bEndMs);
-  });
+  const overlap = await findApprovedOverlap(req.user.id, batchStart, batchEnd);
   if (overlap) {
     fail(400, `Schedule Conflict: You already have an approved shift ("${overlap.title}") scheduled during this time (${new Date(overlap.start_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${new Date(overlap.end_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}). You cannot hold overlapping shifts.`);
   }
@@ -863,14 +871,10 @@ app.post('/api/applications/:id/substitute', need('worker'), route(async (req) =
   if (candidate.id === req.user.id) fail(400, 'You cannot nominate yourself as a replacement.');
   if (candidate.is_frozen) fail(400, `${candidate.name}’s account is currently in Frozen Mode.`);
 
-  // Check if candidate has overlapping shift
+  // Check if candidate has overlapping shift using exact batch timing
   const event = await db.get('SELECT * FROM events WHERE id = ?', app.event_id);
-  const overlap = await db.get(`
-    SELECT a.id, e.title
-    FROM applications a JOIN events e ON e.id = a.event_id
-    WHERE a.worker_id = ? AND a.status = 'approved' AND NOT (e.end_at <= ? OR e.start_at >= ?)
-    LIMIT 1`,
-    candidate.id, event.start_at, event.end_at);
+  const targetTiming = resolveBatchTiming({ ...event, batch_number: app.batch_number });
+  const overlap = await findApprovedOverlap(candidate.id, targetTiming.start_at, targetTiming.end_at, app.id);
   if (overlap) fail(400, `${candidate.name} already has an approved shift ("${overlap.title}") scheduled at this time.`);
 
   const note = text(req.body.note, 500);
@@ -1595,17 +1599,9 @@ app.post('/api/admin/applications/:id/status', need('admin'), route(async (req) 
     if ((await approvedCount(event.id)) >= event.slots) {
       fail(400, `All ${event.slots} slots are filled. Raise the slot count to approve more.`);
     }
-    // Prevent schedule conflict
-    const overlap = await db.get(`
-      SELECT a.id, e.title, e.start_at, e.end_at
-      FROM applications a
-      JOIN events e ON e.id = a.event_id
-      WHERE a.worker_id = ?
-        AND a.status = 'approved'
-        AND e.id != ?
-        AND NOT (e.end_at <= ? OR e.start_at >= ?)
-      LIMIT 1`,
-      app.worker_id, event.id, event.start_at, event.end_at);
+    // Prevent schedule conflict using each application's exact batch timing
+    const targetTiming = resolveBatchTiming({ ...event, batch_number: app.batch_number });
+    const overlap = await findApprovedOverlap(app.worker_id, targetTiming.start_at, targetTiming.end_at, app.id);
     if (overlap) {
       fail(400, `Schedule Conflict: This crew member already has an approved shift ("${overlap.title}") scheduled at this time.`);
     }
