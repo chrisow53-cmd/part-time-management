@@ -352,11 +352,15 @@ const DRESS_PRESETS = ['Black T-shirt', 'All black', 'White shirt, black pants',
 async function eventForm(view, id) {
   let e;
   let existingTasks = [];
+  const presetsPromise = cachedApi('/api/admin/task-presets').then((r) => r.presets || []).catch(() => []);
+  let taskPresets = [];
   if (id) {
-    const evData = await api(`/api/admin/events/${id}`);
+    const [evData, loadedPresets] = await Promise.all([api(`/api/admin/events/${id}`), presetsPromise]);
     e = evData.event;
     existingTasks = evData.tasks || [];
+    taskPresets = loadedPresets;
   } else {
+    taskPresets = await presetsPromise;
     const start = new Date(); start.setDate(start.getDate() + 1); start.setHours(10, 0, 0, 0);
     const end = new Date(start); end.setHours(18);
     e = { title: '', description: '', location_name: '', lat: null, lng: null, radius_m: 200,
@@ -549,10 +553,8 @@ async function eventForm(view, id) {
           <h2 style="margin:0;">Shift Tasks <small class="muted" style="font-size:.78rem;font-weight:500;">(Checklist, Photo &amp; Drive)</small></h2>
           <button type="button" class="btn btn-ghost btn-sm" id="form-add-task">${raw(icons.plus)} Custom task</button>
         </div>
-        <p class="hint" style="margin:0;">Add tap-to-tick SOPs (with optional photo), required photo checks, or Google Drive uploads. Tap a preset or switch any task’s type:</p>
-        <div class="tag-pick" id="form-task-presets">
-          ${TASK_PRESETS.map((p, i) => html`<button type="button" class="btn btn-ghost btn-sm" data-form-preset="${i}">+ ${p.title}</button>`)}
-        </div>
+        <p class="hint" style="margin:0;">Add tap-to-tick SOPs (with optional photo), required photo checks, or Google Drive uploads. Tap a saved preset or create your own:</p>
+        <div class="tag-pick" id="form-task-presets"></div>
         <div id="form-tasks-list" style="display:flex;flex-direction:column;gap:8px;"></div>
       </section>
 
@@ -723,17 +725,49 @@ async function eventForm(view, id) {
   };
   renderFormTasks();
 
-  for (const pb of $$('[data-form-preset]', form)) {
-    pb.onclick = () => {
-      const p = TASK_PRESETS[Number(pb.dataset.formPreset)];
-      if (!p) return;
-      if (existingTasks.some((t) => t.title === p.title) || queuedTasks.some((t) => t.title === p.title)) {
-        return toast(`"${p.title}" is already added.`);
-      }
-      queuedTasks.push({ title: p.title, instructions: p.instructions, due_min: p.due_min, task_type: p.task_type || 'photo' });
-      renderFormTasks();
-    };
-  }
+  const renderTaskPresets = () => {
+    const box = $('#form-task-presets', form);
+    if (!box) return;
+    mount(box, taskPresets.length ? taskPresets.map((p, i) => html`
+      <span class="preset-chip-group" style="display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden;">
+        <button type="button" class="btn btn-ghost btn-sm" data-form-preset="${i}" style="border:0;border-radius:0;">+ ${p.title}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-del-preset="${i}" title="Delete reusable preset" aria-label="Delete preset" style="border:0;border-left:1px solid var(--line);border-radius:0;padding:4px 8px;color:var(--muted);">×</button>
+      </span>`) : html`<span class="muted small">No saved presets yet. Click <b>+ Custom task</b> and tick <b>Save as reusable preset</b>.</span>`);
+
+    for (const pb of $$('[data-form-preset]', box)) {
+      pb.onclick = () => {
+        const p = taskPresets[Number(pb.dataset.formPreset)];
+        if (!p) return;
+        if (existingTasks.some((t) => t.title === p.title) || queuedTasks.some((t) => t.title === p.title)) {
+          return toast(`"${p.title}" is already added.`);
+        }
+        queuedTasks.push({
+          title: p.title,
+          instructions: p.instructions || '',
+          due_min: p.due_min ?? null,
+          repeat_min: p.repeat_min ?? null,
+          drive_url: p.drive_url || null,
+          task_type: p.task_type || 'photo',
+        });
+        renderFormTasks();
+      };
+    }
+    for (const dbBtn of $$('[data-del-preset]', box)) {
+      dbBtn.onclick = async () => {
+        const idx = Number(dbBtn.dataset.delPreset);
+        const removed = taskPresets[idx];
+        taskPresets.splice(idx, 1);
+        renderTaskPresets();
+        try {
+          await api('/api/admin/task-presets', { method: 'PUT', body: { presets: taskPresets } });
+          toast(`Removed "${removed.title}" from saved presets`);
+        } catch (err) {
+          toast(err.message || 'Could not delete preset', 'error');
+        }
+      };
+    }
+  };
+  renderTaskPresets();
 
   const customTaskBtn = $('#form-add-task', form);
   if (customTaskBtn) {
@@ -765,6 +799,10 @@ async function eventForm(view, id) {
               <input name="repeat_min" type="number" min="5" placeholder="Optional">
             </label>
           </div>
+          <label class="field field-inline">
+            <input type="checkbox" name="save_preset">
+            <span>Save as reusable preset for future events</span>
+          </label>
           <div class="form-actions">
             <button type="button" class="btn btn-ghost" data-close>Cancel</button>
             <button type="submit" class="btn btn-primary">Add to Event</button>
@@ -776,19 +814,30 @@ async function eventForm(view, id) {
       qf.elements.task_type.onchange = () => {
         $('#qtask-drive-wrap', m.el).hidden = qf.elements.task_type.value !== 'drive';
       };
-      qf.onsubmit = (ev) => {
+      qf.onsubmit = async (ev) => {
         ev.preventDefault();
         const tType = qf.elements.task_type.value;
         const driveUrl = qf.elements.drive_url.value.trim();
         if (tType === 'drive' && !driveUrl) return toast('Enter the Google Drive link.', 'error');
-        queuedTasks.push({
+        const newTask = {
           task_type: tType,
           drive_url: tType === 'drive' ? driveUrl : null,
           title: qf.elements.title.value.trim(),
           instructions: qf.elements.instructions.value.trim(),
           due_min: qf.elements.due_min.value ? Number(qf.elements.due_min.value) : null,
           repeat_min: qf.elements.repeat_min.value ? Number(qf.elements.repeat_min.value) : null,
-        });
+        };
+        queuedTasks.push(newTask);
+        if (qf.elements.save_preset?.checked) {
+          if (!taskPresets.some((p) => p.title.toLowerCase() === newTask.title.toLowerCase())) {
+            taskPresets.push({ ...newTask });
+            try {
+              await api('/api/admin/task-presets', { method: 'PUT', body: { presets: taskPresets } });
+              renderTaskPresets();
+              toast(`Saved "${newTask.title}" as a reusable preset`);
+            } catch {}
+          }
+        }
         m.close();
         renderFormTasks();
       };
@@ -2426,28 +2475,17 @@ async function eventManage(view, id) {
   drawPage();
 }
 
-// ---------------------------------------------------------------- photo tasks
+// ---------------------------------------------------------------- shift tasks
 
-const TASK_PRESETS = [
-  { title: 'Selfie at your post', due_min: 30, task_type: 'photo', instructions: 'Take a selfie at your post so we can see you are set up and ready.' },
-  { title: 'Photo with the store / booth', due_min: 60, task_type: 'photo', instructions: 'Take a photo of yourself with the store front or booth clearly in the background.' },
-  { title: 'Photo with your teammate', due_min: null, task_type: 'photo', instructions: 'Take a photo with another part-timer working this event.' },
-  { title: 'Booth / display ready', due_min: 15, task_type: 'photo', instructions: 'Show the booth or display fully set up before customers arrive.' },
-  { title: 'Crowd / activity update', due_min: null, task_type: 'photo', instructions: 'Show what is happening at your area right now.' },
-  { title: 'Arrive in designated head-to-toe attire', due_min: 15, task_type: 'check', instructions: 'Confirm you arrived in the required outfit (optional photo).' },
-  { title: 'Report to PIC for briefing', due_min: 15, task_type: 'check', instructions: 'Check in with the Person-in-Charge before starting.' },
-  { title: 'Clean up area & handover to PIC', due_min: null, task_type: 'check', instructions: 'Tidy up booth/area and confirm handover before checkout.' },
-  { title: 'Return uniform / event props', due_min: null, task_type: 'check', instructions: 'Return all company equipment, props, or uniform.' },
-];
-
-function taskModal(e, t, onDone) {
+async function taskModal(e, t, onDone) {
   const editing = !!t?.id;
   const whenMode = t?.repeat_min != null ? 'repeat' : (t ? (t.due_min != null ? 'timed' : 'any') : 'timed');
   const initType = ['drive', 'check'].includes(t?.task_type) ? t.task_type : 'photo';
+  let modalPresets = editing ? [] : await cachedApi('/api/admin/task-presets').then((r) => r.presets || []).catch(() => []);
   const m = modal(html`
     <h2>${editing ? 'Edit task' : 'New task'}</h2>
     <p class="muted">Crew see this on their shift after they check in.</p>
-    ${editing ? '' : html`<div class="tag-pick task-presets" id="task-presets-box">${TASK_PRESETS.map((p, i) => html`<button type="button" class="btn btn-ghost btn-sm" data-p="${i}">${p.title}</button>`)}</div>`}
+    ${editing ? '' : html`<div class="tag-pick task-presets" id="task-presets-box"></div>`}
     <form id="task-form" class="form">
       <div class="field">
         <span class="label">Completion method</span>
@@ -2474,6 +2512,7 @@ function taskModal(e, t, onDone) {
         <label class="radio"><input type="radio" name="when" value="any" ${whenMode === 'any' ? 'checked' : ''}> Any time during the shift</label>
         <span class="hint">Event starts ${fmtDateTime(e.start_at)}.</span>
       </div>
+      ${editing ? '' : html`<label class="field field-inline"><input type="checkbox" name="save_preset"><span>Save as reusable preset for future events</span></label>`}
       <button class="btn btn-primary btn-block" type="submit">${editing ? 'Save task' : 'Add task'}</button>
     </form>`);
   const f = $('#task-form', m.el);
@@ -2481,24 +2520,41 @@ function taskModal(e, t, onDone) {
     const isDrive = f.elements.task_type.value === 'drive';
     $('#drive-url-field', m.el).hidden = !isDrive;
     f.elements.drive_url.required = isDrive;
-    const presetsBox = $('#task-presets-box', m.el);
-    if (presetsBox) presetsBox.hidden = isDrive;
     f.elements.title.placeholder = isDrive ? 'e.g. Upload event photos to Drive' : 'e.g. Selfie at your post';
   };
   for (const r of $$('input[name="task_type"]', f)) r.onchange = syncType;
   syncType();
 
-  for (const b of $$('[data-p]', m.el)) {
-    b.onclick = () => {
-      const p = TASK_PRESETS[Number(b.dataset.p)];
-      f.elements.task_type.value = p.task_type || 'photo';
-      syncType();
-      f.elements.title.value = p.title;
-      f.elements.instructions.value = p.instructions;
-      f.elements.when.value = p.due_min == null ? 'any' : 'timed';
-      if (p.due_min != null) f.elements.due_min.value = p.due_min;
-    };
-  }
+  const drawModalPresets = () => {
+    const box = $('#task-presets-box', m.el);
+    if (!box) return;
+    mount(box, modalPresets.map((p, i) => html`
+      <span style="display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden;">
+        <button type="button" class="btn btn-ghost btn-sm" data-p="${i}" style="border:0;border-radius:0;">+ ${p.title}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-del-mp="${i}" title="Delete preset" style="border:0;border-left:1px solid var(--line);border-radius:0;padding:4px 8px;color:var(--muted);">×</button>
+      </span>`));
+    for (const b of $$('[data-p]', box)) {
+      b.onclick = () => {
+        const p = modalPresets[Number(b.dataset.p)];
+        f.elements.task_type.value = p.task_type || 'photo';
+        syncType();
+        if (p.drive_url) f.elements.drive_url.value = p.drive_url;
+        f.elements.title.value = p.title;
+        f.elements.instructions.value = p.instructions || '';
+        f.elements.when.value = p.repeat_min != null ? 'repeat' : (p.due_min == null ? 'any' : 'timed');
+        if (p.due_min != null) f.elements.due_min.value = p.due_min;
+        if (p.repeat_min != null) f.elements.repeat_min.value = p.repeat_min;
+      };
+    }
+    for (const dbBtn of $$('[data-del-mp]', box)) {
+      dbBtn.onclick = async () => {
+        modalPresets.splice(Number(dbBtn.dataset.delMp), 1);
+        drawModalPresets();
+        await api('/api/admin/task-presets', { method: 'PUT', body: { presets: modalPresets } }).catch(() => {});
+      };
+    }
+  };
+  drawModalPresets();
   f.elements.due_min.onfocus = () => { f.elements.when.value = 'timed'; };
   f.elements.repeat_min.onfocus = () => { f.elements.when.value = 'repeat'; };
   f.onsubmit = (ev) => {
@@ -2516,6 +2572,10 @@ function taskModal(e, t, onDone) {
     };
     busy(ev.submitter, async () => {
       await api(editing ? `/api/admin/tasks/${t.id}` : `/api/admin/events/${e.id}/tasks`, { method: editing ? 'PUT' : 'POST', body });
+      if (!editing && f.elements.save_preset?.checked && !modalPresets.some((p) => p.title.toLowerCase() === body.title.trim().toLowerCase())) {
+        modalPresets.push({ ...body, title: body.title.trim() });
+        await api('/api/admin/task-presets', { method: 'PUT', body: { presets: modalPresets } }).catch(() => {});
+      }
       m.close();
       toast(editing ? 'Task updated' : 'Task added — crew will see it after checking in');
       onDone();

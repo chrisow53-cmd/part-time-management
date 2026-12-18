@@ -2327,6 +2327,41 @@ app.post('/api/telegram/webhook', route(async (req) => {
 
 app.get('/api/admin/settings', need('admin'), route(async () => getRatingSettings()));
 
+const DEFAULT_TASK_PRESETS = [
+  { title: 'Selfie at your post', due_min: 30, repeat_min: null, task_type: 'photo', drive_url: null, instructions: 'Take a selfie at your post so we can see you are set up and ready.' },
+  { title: 'Booth / display ready', due_min: 15, repeat_min: null, task_type: 'photo', drive_url: null, instructions: 'Show the booth or display fully set up before customers arrive.' },
+  { title: 'Arrive in designated attire', due_min: 15, repeat_min: null, task_type: 'check', drive_url: null, instructions: 'Confirm you arrived in the required outfit (optional photo).' },
+  { title: 'Clean up & handover to PIC', due_min: null, repeat_min: null, task_type: 'check', drive_url: null, instructions: 'Tidy up booth/area and confirm handover before checkout.' },
+];
+
+app.get('/api/admin/task-presets', need('admin'), route(async () => {
+  const row = await db.get("SELECT value FROM app_settings WHERE key = 'task_presets'");
+  if (!row) return { presets: DEFAULT_TASK_PRESETS };
+  try {
+    const parsed = JSON.parse(row.value || '[]');
+    return { presets: Array.isArray(parsed) ? parsed : DEFAULT_TASK_PRESETS };
+  } catch {
+    return { presets: DEFAULT_TASK_PRESETS };
+  }
+}));
+
+app.put('/api/admin/task-presets', need('admin'), route(async (req) => {
+  const raw = Array.isArray(req.body?.presets) ? req.body.presets : [];
+  const cleaned = raw.slice(0, 30).map((p) => ({
+    title: text(p.title, 120),
+    task_type: ['drive', 'check'].includes(p.task_type) ? p.task_type : 'photo',
+    drive_url: p.task_type === 'drive' ? text(p.drive_url, 500) || null : null,
+    instructions: text(p.instructions, 1000) || null,
+    due_min: p.due_min === '' || p.due_min === null || p.due_min === undefined ? null : int(p.due_min),
+    repeat_min: p.repeat_min === '' || p.repeat_min === null || p.repeat_min === undefined ? null : int(p.repeat_min),
+  })).filter((p) => p.title);
+  await db.run(
+    "INSERT INTO app_settings (key, value) VALUES ('task_presets', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    JSON.stringify(cleaned)
+  );
+  return { ok: true, presets: cleaned };
+}));
+
 app.put('/api/admin/settings', need('admin'), route(async (req) => {
   const showRatings = req.body.show_worker_ratings ? '1' : '0';
   const showFeedback = req.body.show_worker_feedback ? '1' : '0';
