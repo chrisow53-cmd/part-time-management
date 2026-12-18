@@ -2209,6 +2209,7 @@ async function profile(view) {
             </label>
           </div>
         </div>
+        <div id="ic-scan-status" class="ic-scan-status" hidden></div>
       </section>
 
       <section class="card form-section">
@@ -2328,7 +2329,139 @@ async function profile(view) {
     };
   };
 
-  bindKycInput('ic-front-in', 'ic-front-drop', (d) => { icFrontData = d; });
+  let tesseractLoader = null;
+  const loadTesseract = () => {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (tesseractLoader) return tesseractLoader;
+    tesseractLoader = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.async = true;
+      s.onload = () => (window.Tesseract ? resolve(window.Tesseract) : reject(new Error('OCR failed to load')));
+      s.onerror = () => reject(new Error('OCR script blocked or offline'));
+      document.head.appendChild(s);
+    });
+    return tesseractLoader;
+  };
+
+  const toTitleCase = (str) => String(str || '')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+
+  const parseMalaysianICText = (rawText) => {
+    const out = {};
+    const lines = String(rawText || '')
+      .split(/\r?\n/)
+      .map((l) => l.replace(/[^A-Za-z0-9\s@./'-]/g, ' ').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    const full = lines.join('\n');
+
+    // 1. NRIC pattern: YYMMDD-PB-###G -> gives exact DOB and Gender
+    const nricMatch = full.match(/\b(\d{2})(\d{2})(\d{2})[-\s]?(\d{2})[-\s]?(\d{4})\b/);
+    let nricLineIdx = -1;
+    if (nricMatch) {
+      const yy = Number(nricMatch[1]);
+      const mm = Number(nricMatch[2]);
+      const dd = Number(nricMatch[3]);
+      const lastDigit = Number(nricMatch[5].slice(-1));
+      const curYY = new Date().getFullYear() % 100;
+      const yyyy = yy <= curYY ? 2000 + yy : 1900 + yy;
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        out.birth_date = `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+      }
+      out.gender = lastDigit % 2 === 1 ? 'Male' : 'Female';
+      nricLineIdx = lines.findIndex((l) => /\d{6}[-\s]?\d{2}[-\s]?\d{4}/.test(l));
+    }
+
+    // 2. Gender fallback from text if NRIC wasn't clear
+    if (!out.gender) {
+      if (/\bLELAKI\b/i.test(full)) out.gender = 'Male';
+      else if (/\bPEREMPUAN\b/i.test(full)) out.gender = 'Female';
+    }
+
+    // 3. Name extraction (typically 1-2 uppercase lines right after NRIC, before address/postcode)
+    const ignoreRe = /\b(MALAYSIA|KAD PENGENALAN|IDENTITY CARD|MYKAD|WARGANEGARA|ISLAM|LELAKI|PEREMPUAN|NO\.?|JALAN|TAMAN|LORONG|KAMPUNG|BLOK|APT|PANGSAPURI|TINGKAT)\b/i;
+    const startIdx = nricLineIdx >= 0 ? nricLineIdx + 1 : 0;
+    const nameParts = [];
+    for (let i = startIdx; i < Math.min(lines.length, startIdx + 4); i++) {
+      const line = lines[i];
+      if (/\d{5}/.test(line) || /\d{2,}/.test(line)) break; // address / postcode reached
+      if (ignoreRe.test(line)) continue;
+      const alphaOnly = line.replace(/[^A-Za-z\s@'./-]/g, '').trim();
+      if (alphaOnly.length >= 3 && /^[A-Z\s@'./-]+$/.test(alphaOnly)) {
+        nameParts.push(alphaOnly);
+        if (nameParts.length >= 2) break;
+      }
+    }
+    if (nameParts.length) {
+      out.name = toTitleCase(nameParts.join(' '));
+    }
+
+    // 4. City extraction from 5-digit Malaysian postcode line (e.g. "47500 SUBANG JAYA")
+    const pcMatch = full.match(/\b\d{5}\s+([A-Za-z][A-Za-z\s]{2,28})/);
+    if (pcMatch) {
+      const rawCity = pcMatch[1].split(/\n/)[0].replace(/\b(SELANGOR|PERAK|PENANG|PULAU PINANG|JOHOR|KEDAH|PAHANG|SABAH|SARAWAK|MELAKA|NEGERI SEMBILAN|KELANTAN|TERENGGANU|PERLIS)\b/i, '').trim();
+      if (rawCity.length >= 3) out.city = toTitleCase(rawCity);
+    }
+
+    return out;
+  };
+
+  const scanMalaysianIC = async (imageDataUrl) => {
+    const statusEl = $('#ic-scan-status', pf);
+    if (!statusEl) return;
+    statusEl.hidden = false;
+    mount(statusEl, html`<div class="ic-scan-row"><span class="spinner-ring" style="width:16px;height:16px;"></span><span>Scanning IC to auto-fill your details…</span></div>`);
+    try {
+      const Tesseract = await loadTesseract();
+      const result = await Tesseract.recognize(imageDataUrl, 'eng');
+      const parsed = parseMalaysianICText(result?.data?.text || '');
+      const updated = [];
+
+      const flashField = (el) => {
+        if (!el) return;
+        el.classList.add('field-autofilled');
+        setTimeout(() => el.classList.remove('field-autofilled'), 3000);
+      };
+
+      if (parsed.name && !state.user.name_locked && pf.elements.name) {
+        pf.elements.name.value = parsed.name;
+        pf.elements.name.dispatchEvent(new Event('input'));
+        flashField(pf.elements.name);
+        updated.push(`Name (${parsed.name})`);
+      }
+      if (parsed.birth_date && pf.elements.birth_date) {
+        pf.elements.birth_date.value = parsed.birth_date;
+        flashField(pf.elements.birth_date);
+        updated.push(`DOB (${parsed.birth_date})`);
+      }
+      if (parsed.gender && pf.elements.gender) {
+        pf.elements.gender.value = parsed.gender;
+        flashField(pf.elements.gender);
+        updated.push(`Gender (${parsed.gender})`);
+      }
+      if (parsed.city && pf.elements.city && !pf.elements.city.value.trim()) {
+        pf.elements.city.value = parsed.city;
+        flashField(pf.elements.city);
+        updated.push(`City (${parsed.city})`);
+      }
+
+      if (updated.length) {
+        mount(statusEl, html`
+          <div class="ic-scan-ok">
+            <b>Auto-filled from IC:</b> ${updated.join(' · ')}
+            <div class="small muted" style="margin-top:2px;">Please double-check the details above before saving.</div>
+          </div>`);
+      } else {
+        mount(statusEl, html`<div class="small muted">Could not auto-read IC text clearly — please fill in your details manually.</div>`);
+      }
+    } catch {
+      mount(statusEl, html`<div class="small muted">IC auto-scan unavailable — please fill in your details manually.</div>`);
+    }
+  };
+
+  bindKycInput('ic-front-in', 'ic-front-drop', (d) => { icFrontData = d; scanMalaysianIC(d); });
   bindKycInput('ic-back-in', 'ic-back-drop', (d) => { icBackData = d; });
   bindKycInput('body-front-in', 'body-front-drop', (d) => { bodyFrontData = d; });
   // Certificate builder logic
