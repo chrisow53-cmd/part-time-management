@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { db, IS_CREW, DEFAULT_TERMS, DEFAULT_DEDUCTIONS, nowIso, hashPassword, verifyPassword } from './lib/db.js';
 import { RANKS, rankLevel, workerStats, allWorkerStats } from './lib/rank.js';
 import { saveFile, sendStoredFile } from './lib/storage.js';
-import { sendRulesAgreementEmail } from './lib/email.js';
+import { sendRulesAgreementEmail, sendWelcomeEmail, sendApplicationApprovedEmail } from './lib/email.js';
 import { sendTelegramMessage, handleTelegramWebhook, TELEGRAM_BOT_TOKEN, DEFAULT_TELEGRAM_CHAT_ID } from './lib/telegram.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -267,6 +267,8 @@ app.post('/api/auth/register', route(async (req, res) => {
     'INSERT INTO users (email, password, role, name, can_organise, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     email, hashPassword(password), role, name, role === 'admin' ? 1 : 0, nowIso());
   await startSession(req, res, lastInsertRowid);
+  const appUrl = `${req.protocol}://${req.get('host')}`;
+  await sendWelcomeEmail({ to: email, name, role, appUrl }).catch(() => {});
   return { ok: true };
 }));
 
@@ -1687,6 +1689,21 @@ app.post('/api/admin/applications/:id/status', need('admin'), route(async (req) 
   }
 
   await db.run('UPDATE applications SET status = ?, updated_at = ? WHERE id = ?', status, nowIso(), app.id);
+  if (status === 'approved' && app.status !== 'approved') {
+    const worker = await db.get('SELECT name, email FROM users WHERE id = ?', app.worker_id);
+    if (worker?.email) {
+      const targetTiming = resolveBatchTiming({ ...event, batch_number: app.batch_number });
+      const appUrl = `${req.protocol}://${req.get('host')}`;
+      await sendApplicationApprovedEmail({
+        to: worker.email,
+        workerName: worker.name,
+        event: { ...event, start_at: targetTiming.start_at, end_at: targetTiming.end_at },
+        batchLabel: Number(event.batches || 1) > 1 ? targetTiming.batch_label : '',
+        role: app.chosen_roles || event.skills || 'General Crew',
+        appUrl,
+      }).catch(() => {});
+    }
+  }
   return { ok: true };
 }));
 
