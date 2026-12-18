@@ -1166,6 +1166,14 @@ app.post('/api/applications/:id/tasks/:taskId', need('worker'), route(async (req
   let photo = '';
   if (task.task_type === 'drive') {
     photo = '';
+  } else if (task.task_type === 'check') {
+    if (req.body.undone) {
+      await db.run('DELETE FROM task_submissions WHERE task_id = ? AND application_id = ?', task.id, app.id);
+      return { ok: true, undone: true };
+    }
+    if (req.body.photo) {
+      photo = await saveDataUrl(req.user.id, req.body.photo, IMAGE_TYPES, 3 * 1024 * 1024);
+    }
   } else {
     if (!req.body.photo) fail(400, 'Please take a photo.');
     photo = await saveDataUrl(req.user.id, req.body.photo, IMAGE_TYPES, 3 * 1024 * 1024);
@@ -1523,7 +1531,7 @@ function eventTasks(eventId) {
 }
 
 function readTask(b) {
-  const taskType = b.task_type === 'drive' ? 'drive' : 'photo';
+  const taskType = ['drive', 'check'].includes(b.task_type) ? b.task_type : 'photo';
   const driveUrl = taskType === 'drive' ? text(b.drive_url, 500) : null;
   const repeatMin = b.repeat_min === '' || b.repeat_min === null || b.repeat_min === undefined ? null : int(b.repeat_min);
   const dueMin = repeatMin !== null ? null : (b.due_min === '' || b.due_min === null || b.due_min === undefined ? null : int(b.due_min));

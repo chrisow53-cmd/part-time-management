@@ -419,10 +419,9 @@ async function shifts(view, { liveMode = false, prefetched } = {}) {
       if (activeRundownIdx === -1) activeRundownIdx = 0;
     }
 
-    // Parse checklists
+    // Parse legacy checklists (only shown if event explicitly has legacy checklists)
     let checklistDefs = [];
     try { checklistDefs = typeof s.checklists === 'string' ? JSON.parse(s.checklists || '[]') : (s.checklists || []); } catch { checklistDefs = []; }
-    if (!checklistDefs.length) checklistDefs = ['Verify uniform & IC badge', 'Setup booth & materials', 'Execute assigned tasks', 'Handover to PIC & area cleanup'];
 
     let completedChecklist = [];
     try { completedChecklist = typeof s.checklist_items === 'string' ? JSON.parse(s.checklist_items || '[]') : (s.checklist_items || []); } catch { completedChecklist = []; }
@@ -572,7 +571,6 @@ async function shifts(view, { liveMode = false, prefetched } = {}) {
 
     let checklistDefs = [];
     try { checklistDefs = typeof s.checklists === 'string' ? JSON.parse(s.checklists || '[]') : (s.checklists || []); } catch { checklistDefs = []; }
-    if (!checklistDefs.length) checklistDefs = ['Verify uniform & IC badge', 'Setup booth & materials', 'Execute assigned tasks', 'Handover to PIC & area cleanup'];
 
     let completedChecklist = [];
     try { completedChecklist = typeof s.checklist_items === 'string' ? JSON.parse(s.checklist_items || '[]') : (s.checklist_items || []); } catch { completedChecklist = []; }
@@ -713,7 +711,8 @@ async function shifts(view, { liveMode = false, prefetched } = {}) {
               </div>
             </div>
           ` : html`
-            <div class="tap-checklist-box">
+            ${checklistDefs.length ? html`
+            <div class="tap-checklist-box" style="margin-bottom:12px;">
               <div class="tap-checklist-head">
                 <h4 style="margin:0;font-size:.88rem;font-weight:700;">Shift Tasks Checklist</h4>
                 <small class="muted">${(shiftLiveActive || s.checkout_at) ? `${completedChecklist.length}/${checklistDefs.length} done (${checkPct}%)` : 'After check-in'}</small>
@@ -735,7 +734,9 @@ async function shifts(view, { liveMode = false, prefetched } = {}) {
                     </label>`;
                 })}
               </div>
-            </div>
+            </div>` : ''}
+
+            ${s.tasks?.length ? html`<div style="margin-bottom: 12px;">${taskList(s)}</div>` : ''}
 
             <div class="quantity-box" style="margin-top: 12px;">
               <div class="quantity-head">
@@ -758,8 +759,6 @@ async function shifts(view, { liveMode = false, prefetched } = {}) {
                 })}
               </div>
             </div>
-
-            ${s.tasks?.length ? html`<div style="margin-top: 12px;">${taskList(s)}</div>` : ''}
           `}
         </div>
       `,
@@ -814,19 +813,25 @@ async function shifts(view, { liveMode = false, prefetched } = {}) {
         const due = taskDueAt(t, s);
         const overdue = !sub && due && due < now;
         const isDrive = t.task_type === 'drive';
+        const isCheck = t.task_type === 'check';
         return html`<div class="task ${sub ? 'task-done' : ''}">
-          ${sub
-            ? (isDrive ? html`<span class="task-dot" style="display:grid;place-items:center;border-color:var(--ok);color:var(--ok);font-weight:700;">✓</span>`
-              : html`<img class="task-thumb" src="${sub.photo}" alt="">`)
-            : html`<span class="task-dot"></span>`}
+          ${isCheck
+            ? html`<input type="checkbox" data-check-task="${s.id}:${t.id}" ${sub ? 'checked' : ''} ${s.checkin_at && !s.checkout_at ? '' : 'disabled'} style="width:18px;height:18px;accent-color:var(--brand);flex-shrink:0;cursor:pointer;">`
+            : (sub
+              ? (isDrive ? html`<span class="task-dot" style="display:grid;place-items:center;border-color:var(--ok);color:var(--ok);font-weight:700;">✓</span>`
+                : html`<img class="task-thumb" src="${sub.photo}" alt="">`)
+              : html`<span class="task-dot"></span>`)}
+          ${isCheck && sub?.photo ? html`<img class="task-thumb" src="${sub.photo}" alt="">` : ''}
           <span class="task-text"><b>${t.title}</b>
-            <small class="${overdue ? 'warn' : 'muted'}">${sub ? `${isDrive ? 'Opened' : 'Sent'} ${fmtTime(sub.created_at)}${t.repeat_min ? ` · ${taskDueLabel(t, s)}` : (taskLate(t, s, sub) ? ' (late)' : '')}` : `${taskDueLabel(t, s)}${overdue ? ' · overdue' : ''}`}</small>
+            <small class="${overdue ? 'warn' : 'muted'}">${sub ? `${isDrive ? 'Opened' : isCheck ? (sub.photo ? 'Done + photo' : 'Checked') : 'Sent'} ${fmtTime(sub.created_at)}${t.repeat_min ? ` · ${taskDueLabel(t, s)}` : (taskLate(t, s, sub) ? ' (late)' : '')}` : `${taskDueLabel(t, s)}${overdue ? ' · overdue' : ''}`}</small>
             ${t.instructions && !sub ? html`<small>${t.instructions}</small>` : ''}</span>
-          ${s.checkin_at
+          ${s.checkin_at && !s.checkout_at
             ? (isDrive
               ? html`<a href="${t.drive_url}" target="_blank" rel="noopener" class="btn ${sub ? 'btn-ghost' : 'btn-primary'} btn-sm" data-drive-task="${s.id}:${t.id}">${sub ? 'Open Drive' : 'Open Google Drive'}</a>`
-              : html`<button class="btn ${sub ? 'btn-ghost' : 'btn-primary'} btn-sm" data-task="${s.id}:${t.id}">${sub ? (t.repeat_min ? 'Update' : 'Retake') : html`${raw(icons.camera)} Photo`}</button>`)
-            : html`<small class="muted">After check-in</small>`}
+              : isCheck
+                ? html`<button class="btn btn-ghost btn-sm" data-task="${s.id}:${t.id}" title="Attach optional photo">${raw(icons.camera)} ${sub?.photo ? 'Retake' : '+ Photo'}</button>`
+                : html`<button class="btn ${sub ? 'btn-ghost' : 'btn-primary'} btn-sm" data-task="${s.id}:${t.id}">${sub ? (t.repeat_min ? 'Update' : 'Retake') : html`${raw(icons.camera)} Photo`}</button>`)
+            : (!s.checkin_at ? html`<small class="muted">After check-in</small>` : '')}
         </div>`;
       })}
     </div>`;
@@ -1118,6 +1123,22 @@ async function shifts(view, { liveMode = false, prefetched } = {}) {
         const [sid, tid] = b.dataset.task.split(':').map(Number);
         const s = all.find((x) => x.id === sid);
         taskFlow(s, s.tasks.find((t) => t.id === tid), onFullReload);
+      };
+    }
+    for (const cb of $$('[data-check-task]', rootEl)) {
+      cb.onchange = async () => {
+        const [sid, tid] = cb.dataset.checkTask.split(':').map(Number);
+        try {
+          await api(`/api/applications/${sid}/tasks/${tid}`, {
+            method: 'POST',
+            body: cb.checked ? { note: 'Checked off' } : { undone: true },
+          });
+          toast(cb.checked ? 'Task completed' : 'Task unchecked');
+          onFullReload();
+        } catch (err) {
+          cb.checked = !cb.checked;
+          toast(err.message || 'Could not update task', 'error');
+        }
       };
     }
     for (const a of $$('[data-drive-task]', rootEl)) {

@@ -467,32 +467,6 @@ async function eventForm(view, id) {
         </div>
 
         <div class="field">
-          <label class="field field-inline" style="margin:0;">
-            <input type="checkbox" id="toggle-checklists">
-            <span><strong>Include Tap-to-Complete Shift Checklists</strong> <small class="muted">(optional)</small></span>
-          </label>
-          <div id="checklists-section-body" hidden style="margin-top:8px;">
-            <span class="hint" style="display:block;margin-bottom:4px;">Crew tap these SOP tasks off during their shift.</span>
-            <div class="tag-pick" id="checklist-presets" style="margin-top:4px;">
-              ${[
-                'Arrive in designated head-to-toe attire',
-                'Report to PIC for briefing',
-                'Station / booth setup ready',
-                'Clean up area & handover to PIC',
-                'Return uniform / event props',
-              ].map((cPreset) => html`
-                <button type="button" class="btn btn-ghost btn-sm" data-checklist-preset="${cPreset}">+ ${cPreset}</button>
-              `)}
-            </div>
-            <div class="add-row" style="margin-top:4px;">
-              <input id="checklist-add-input" placeholder="Add a checklist task (e.g. Bring IC / staff pass)" maxlength="140">
-              <button type="button" class="btn btn-ghost btn-sm" id="checklist-add-btn">+ Add</button>
-            </div>
-            <div id="checklist-builder-list" class="checklist-builder-list"></div>
-          </div>
-        </div>
-
-        <div class="field">
           <span class="label">Quantity Reporting Targets <small class="muted">(optional)</small></span>
           <div class="tag-pick" id="qty-preset-bar">
             ${['Flyers Distributed', 'Samples Handed Out', 'Customer Leads'].map((qName) => html`
@@ -572,10 +546,10 @@ async function eventForm(view, id) {
 
       <section class="card form-section">
         <div class="row-between" style="align-items:center;">
-          <h2 style="margin:0;">Photo &amp; Drive Tasks</h2>
+          <h2 style="margin:0;">Shift Tasks <small class="muted" style="font-size:.78rem;font-weight:500;">(Checklist, Photo &amp; Drive)</small></h2>
           <button type="button" class="btn btn-ghost btn-sm" id="form-add-task">${raw(icons.plus)} Custom task</button>
         </div>
-        <p class="hint" style="margin:0;">Ask crew for photo updates or Drive uploads after they check in. Tap a preset to add:</p>
+        <p class="hint" style="margin:0;">Add tap-to-tick SOPs (with optional photo), required photo checks, or Google Drive uploads. Tap a preset or switch any task’s type:</p>
         <div class="tag-pick" id="form-task-presets">
           ${TASK_PRESETS.map((p, i) => html`<button type="button" class="btn btn-ghost btn-sm" data-form-preset="${i}">+ ${p.title}</button>`)}
         </div>
@@ -697,6 +671,7 @@ async function eventForm(view, id) {
   }
 
   const queuedTasks = [];
+  const taskTypeLabel = (t) => (t.task_type === 'drive' ? 'Google Drive' : t.task_type === 'check' ? 'Checkbox (opt. photo)' : 'Photo required');
   const renderFormTasks = () => {
     const box = $('#form-tasks-list', form);
     if (!box) return;
@@ -705,16 +680,40 @@ async function eventForm(view, id) {
       ...queuedTasks.map((t, idx) => ({ ...t, qIdx: idx, isExisting: false })),
     ];
     mount(box, allShown.length ? allShown.map((t) => html`
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);">
-        <div style="min-width:0;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);flex-wrap:wrap;">
+        <div style="min-width:0;flex:1;">
           <b>${t.title}</b>
-          <small class="muted" style="display:block;">${t.task_type === 'drive' ? 'Google Drive' : 'Photo'}${t.repeat_min ? ` · Every ${t.repeat_min}m` : t.due_min ? ` · ${t.due_min}m in` : ''}</small>
+          <small class="muted" style="display:block;">${taskTypeLabel(t)}${t.repeat_min ? ` · Every ${t.repeat_min}m` : t.due_min ? ` · ${t.due_min}m in` : ''}</small>
         </div>
         ${t.isExisting
           ? html`<span class="chip">Saved</span>`
-          : html`<button type="button" class="btn btn-ghost btn-sm" data-rm-qtask="${t.qIdx}" title="Remove">×</button>`}
-      </div>`) : html`<span class="muted small">No tasks added yet (optional).</span>`);
+          : html`<div style="display:flex;align-items:center;gap:6px;">
+              <select class="form-task-type-sel" data-qtask-type="${t.qIdx}" style="padding:4px 8px;font-size:.8rem;width:auto;">
+                <option value="check" ${t.task_type === 'check' ? 'selected' : ''}>Checkbox</option>
+                <option value="photo" ${t.task_type === 'photo' ? 'selected' : ''}>Photo</option>
+                <option value="drive" ${t.task_type === 'drive' ? 'selected' : ''}>Drive</option>
+              </select>
+              <button type="button" class="btn btn-ghost btn-sm" data-rm-qtask="${t.qIdx}" title="Remove">×</button>
+            </div>`}
+      </div>`) : html`<span class="muted small">No shift tasks added yet (optional).</span>`);
 
+    for (const sel of $$('[data-qtask-type]', box)) {
+      sel.onchange = () => {
+        const idx = Number(sel.dataset.qtaskType);
+        const nextType = sel.value;
+        if (nextType === 'drive' && !queuedTasks[idx].drive_url) {
+          const url = prompt('Enter the Google Drive folder URL (https://...):', 'https://drive.google.com/');
+          if (!url || !/^https?:\/\//i.test(url.trim())) {
+            toast('Valid Google Drive URL starting with https:// is required.', 'error');
+            renderFormTasks();
+            return;
+          }
+          queuedTasks[idx].drive_url = url.trim();
+        }
+        queuedTasks[idx].task_type = nextType;
+        renderFormTasks();
+      };
+    }
     for (const rb of $$('[data-rm-qtask]', box)) {
       rb.onclick = () => {
         queuedTasks.splice(Number(rb.dataset.rmQtask), 1);
@@ -731,7 +730,7 @@ async function eventForm(view, id) {
       if (existingTasks.some((t) => t.title === p.title) || queuedTasks.some((t) => t.title === p.title)) {
         return toast(`"${p.title}" is already added.`);
       }
-      queuedTasks.push({ title: p.title, instructions: p.instructions, due_min: p.due_min, task_type: 'photo' });
+      queuedTasks.push({ title: p.title, instructions: p.instructions, due_min: p.due_min, task_type: p.task_type || 'photo' });
       renderFormTasks();
     };
   }
@@ -742,10 +741,11 @@ async function eventForm(view, id) {
       const m = modal(html`
         <h2>Add Shift Task</h2>
         <form id="qtask-form" class="form">
-          <label class="field"><span class="label">Type</span>
+          <label class="field"><span class="label">Completion Method</span>
             <select name="task_type">
-              <option value="photo">Camera Photo</option>
-              <option value="drive">Google Drive Link</option>
+              <option value="check">Checkbox (tap to tick · optional photo)</option>
+              <option value="photo">Photo required (in-app camera)</option>
+              <option value="drive">Google Drive upload (link)</option>
             </select>
           </label>
           <label class="field"><span class="label">Task Title *</span>
@@ -1065,102 +1065,7 @@ async function eventForm(view, id) {
     }
   };
 
-  // ---- Interactive Tap-to-Complete Checklist Builder ----
-  let checklistItems = (() => {
-    try {
-      if (typeof e.checklists === 'string' && e.checklists.trim().startsWith('[')) {
-        const arr = JSON.parse(e.checklists);
-        if (Array.isArray(arr)) return arr.map((s) => String(s || '').trim()).filter(Boolean);
-      } else if (typeof e.checklists === 'string' && e.checklists.trim()) {
-        return e.checklists.split('\n').map((s) => s.trim()).filter(Boolean);
-      }
-    } catch {}
-    return [];
-  })();
-
-  const renderChecklistBuilder = () => {
-    const box = $('#checklist-builder-list', form);
-    if (!box) return;
-    mount(box, checklistItems.length ? checklistItems.map((textVal, idx) => html`
-      <div class="checklist-builder-row">
-        <span class="checklist-box-icon" aria-hidden="true">☐</span>
-        <input class="checklist-item-input" data-cl-idx="${idx}" value="${textVal}" maxlength="140" placeholder="Checklist task…">
-        <button type="button" class="btn btn-ghost btn-sm" data-cl-del="${idx}" title="Remove task" aria-label="Remove task">×</button>
-      </div>`) : html`<span class="muted small">No checklist tasks yet (optional). Tap a preset above or add your own.</span>`);
-
-    for (const inp of $$('[data-cl-idx]', box)) {
-      inp.oninput = () => { checklistItems[Number(inp.dataset.clIdx)] = inp.value; };
-    }
-    for (const del of $$('[data-cl-del]', box)) {
-      del.onclick = () => {
-        checklistItems.splice(Number(del.dataset.clDel), 1);
-        const checklistsToggle = $('#toggle-checklists', form);
-  const checklistsBody = $('#checklists-section-body', form);
-  if (checklistsToggle && checklistsBody) {
-    const hasSavedCl = checklistItems.length > 0;
-    checklistsToggle.checked = hasSavedCl;
-    checklistsBody.hidden = !hasSavedCl;
-    checklistsToggle.onchange = () => {
-      checklistsBody.hidden = !checklistsToggle.checked;
-      if (checklistsToggle.checked) renderChecklistBuilder();
-    };
-  }
-  renderChecklistBuilder();
-      };
-    }
-  };
-  const checklistsToggle = $('#toggle-checklists', form);
-  const checklistsBody = $('#checklists-section-body', form);
-  if (checklistsToggle && checklistsBody) {
-    const hasSavedCl = checklistItems.length > 0;
-    checklistsToggle.checked = hasSavedCl;
-    checklistsBody.hidden = !hasSavedCl;
-    checklistsToggle.onchange = () => {
-      checklistsBody.hidden = !checklistsToggle.checked;
-      if (checklistsToggle.checked) renderChecklistBuilder();
-    };
-  }
-  renderChecklistBuilder();
-
-  const addChecklistItem = (val) => {
-    const clean = String(val || '').trim();
-    if (!clean) return toast('Enter a checklist task first.', 'error');
-    if (checklistItems.some((c) => c.toLowerCase() === clean.toLowerCase())) {
-      return toast(`"${clean}" is already in the checklist.`);
-    }
-    checklistItems.push(clean);
-    const checklistsToggle = $('#toggle-checklists', form);
-  const checklistsBody = $('#checklists-section-body', form);
-  if (checklistsToggle && checklistsBody) {
-    const hasSavedCl = checklistItems.length > 0;
-    checklistsToggle.checked = hasSavedCl;
-    checklistsBody.hidden = !hasSavedCl;
-    checklistsToggle.onchange = () => {
-      checklistsBody.hidden = !checklistsToggle.checked;
-      if (checklistsToggle.checked) renderChecklistBuilder();
-    };
-  }
-  renderChecklistBuilder();
-  };
-
-  for (const pb of $$('[data-checklist-preset]', form)) {
-    pb.onclick = () => addChecklistItem(pb.dataset.checklistPreset);
-  }
-  const clInput = $('#checklist-add-input', form);
-  const clBtn = $('#checklist-add-btn', form);
-  if (clBtn && clInput) {
-    clBtn.onclick = () => {
-      addChecklistItem(clInput.value);
-      clInput.value = '';
-      clInput.focus();
-    };
-    clInput.onkeydown = (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        clBtn.click();
-      }
-    };
-  }
+  // ---- Unified Shift Tasks replace standalone checklists ----
 
   function syncRundownAnchors() {
     const win = getShiftWindow();
@@ -1331,11 +1236,9 @@ async function eventForm(view, id) {
         .filter((r) => r.title)
       : [];
 
-    // Interactive checklists list (only when ticked)
-    const checklistsEnabled = $('#toggle-checklists', form)?.checked;
-    const checklistsList = checklistsEnabled
-      ? checklistItems.map((s) => String(s || '').trim()).filter(Boolean)
-      : [];
+    // Preserve any legacy checklists on edit, otherwise unified Shift Tasks handle everything
+    const checklistsList = id && Array.isArray(e.checklists) ? e.checklists
+      : (id && typeof e.checklists === 'string' && e.checklists.startsWith('[') ? JSON.parse(e.checklists) : []);
 
     // Quantity targets list
     const qtyList = qtyTargetsList.map((q) => ({ name: q.name, ...(q.target ? { target: q.target } : {}) }));
@@ -1887,9 +1790,10 @@ async function eventManage(view, id) {
     const due = taskDueAt(t, e);
     const overdue = due && due < new Date() && waiting.some((a) => a.checkin_at);
     const isDrive = t.task_type === 'drive';
+    const isCheck = t.task_type === 'check';
     return html`<div class="task-row">
       <div class="task-info">
-        <b>${t.title} ${isDrive ? html`<span class="tag" style="margin-left:4px;">Google Drive</span>` : ''}</b>
+        <b>${t.title} ${isDrive ? html`<span class="tag" style="margin-left:4px;">Google Drive</span>` : isCheck ? html`<span class="tag" style="margin-left:4px;">Checklist</span>` : ''}</b>
         <small class="${overdue ? 'warn' : 'muted'}">${raw(icons.clock)} ${taskDueLabel(t, e)}${overdue ? ' · overdue' : ''}</small>
         ${t.instructions ? html`<small class="task-instr">${t.instructions}</small>` : ''}
         ${isDrive && t.drive_url ? html`<small><a href="${t.drive_url}" target="_blank" rel="noopener">Open Drive folder</a></small>` : ''}
@@ -1898,7 +1802,7 @@ async function eventManage(view, id) {
         <span class="chip ${crew.length && !waiting.length ? 'chip-approved' : ''}">${subs.length}/${crew.length} done</span>
         ${subs.map((s) => {
           const a = crew.find((x) => x.id === s.application_id);
-          if (isDrive) {
+          if (isDrive || (isCheck && !s.photo)) {
             return html`<span class="chip chip-approved" title="${a.name} · ${fmtTime(s.created_at)}">✓ ${a.name.split(' ')[0]}</span>`;
           }
           return html`<button class="shot ${taskLate(t, e, s) ? 'shot-late' : ''}" data-shot="${s.id}" title="${a.name} · ${fmtTime(s.created_at)}">
@@ -2525,36 +2429,41 @@ async function eventManage(view, id) {
 // ---------------------------------------------------------------- photo tasks
 
 const TASK_PRESETS = [
-  { title: 'Selfie at your post', due_min: 30, instructions: 'Take a selfie at your post so we can see you are set up and ready.' },
-  { title: 'Photo with the store / booth', due_min: 60, instructions: 'Take a photo of yourself with the store front or booth clearly in the background.' },
-  { title: 'Photo with your teammate', due_min: null, instructions: 'Take a photo with another part-timer working this event.' },
-  { title: 'Booth / display ready', due_min: 15, instructions: 'Show the booth or display fully set up before customers arrive.' },
-  { title: 'Crowd / activity update', due_min: null, instructions: 'Show what is happening at your area right now.' },
+  { title: 'Selfie at your post', due_min: 30, task_type: 'photo', instructions: 'Take a selfie at your post so we can see you are set up and ready.' },
+  { title: 'Photo with the store / booth', due_min: 60, task_type: 'photo', instructions: 'Take a photo of yourself with the store front or booth clearly in the background.' },
+  { title: 'Photo with your teammate', due_min: null, task_type: 'photo', instructions: 'Take a photo with another part-timer working this event.' },
+  { title: 'Booth / display ready', due_min: 15, task_type: 'photo', instructions: 'Show the booth or display fully set up before customers arrive.' },
+  { title: 'Crowd / activity update', due_min: null, task_type: 'photo', instructions: 'Show what is happening at your area right now.' },
+  { title: 'Arrive in designated head-to-toe attire', due_min: 15, task_type: 'check', instructions: 'Confirm you arrived in the required outfit (optional photo).' },
+  { title: 'Report to PIC for briefing', due_min: 15, task_type: 'check', instructions: 'Check in with the Person-in-Charge before starting.' },
+  { title: 'Clean up area & handover to PIC', due_min: null, task_type: 'check', instructions: 'Tidy up booth/area and confirm handover before checkout.' },
+  { title: 'Return uniform / event props', due_min: null, task_type: 'check', instructions: 'Return all company equipment, props, or uniform.' },
 ];
 
 function taskModal(e, t, onDone) {
   const editing = !!t?.id;
   const whenMode = t?.repeat_min != null ? 'repeat' : (t ? (t.due_min != null ? 'timed' : 'any') : 'timed');
-  const isDriveInit = t?.task_type === 'drive';
+  const initType = ['drive', 'check'].includes(t?.task_type) ? t.task_type : 'photo';
   const m = modal(html`
     <h2>${editing ? 'Edit task' : 'New task'}</h2>
     <p class="muted">Crew see this on their shift after they check in.</p>
     ${editing ? '' : html`<div class="tag-pick task-presets" id="task-presets-box">${TASK_PRESETS.map((p, i) => html`<button type="button" class="btn btn-ghost btn-sm" data-p="${i}">${p.title}</button>`)}</div>`}
     <form id="task-form" class="form">
       <div class="field">
-        <span class="label">Submission method</span>
-        <div class="field-row" style="gap: 10px;">
-          <label class="radio"><input type="radio" name="task_type" value="photo" ${!isDriveInit ? 'checked' : ''}> Photo upload (in-app)</label>
-          <label class="radio"><input type="radio" name="task_type" value="drive" ${isDriveInit ? 'checked' : ''}> Upload to Drive (link)</label>
+        <span class="label">Completion method</span>
+        <div class="field-row" style="gap: 10px; flex-wrap: wrap;">
+          <label class="radio"><input type="radio" name="task_type" value="check" ${initType === 'check' ? 'checked' : ''}> Checkbox (opt. photo)</label>
+          <label class="radio"><input type="radio" name="task_type" value="photo" ${initType === 'photo' ? 'checked' : ''}> Photo required</label>
+          <label class="radio"><input type="radio" name="task_type" value="drive" ${initType === 'drive' ? 'checked' : ''}> Google Drive (link)</label>
         </div>
       </div>
-      <label class="field" id="drive-url-field" ${isDriveInit ? '' : 'hidden'}>
+      <label class="field" id="drive-url-field" ${initType === 'drive' ? '' : 'hidden'}>
         <span class="label">Google Drive Link *</span>
         <input type="url" name="drive_url" maxlength="500" value="${t?.drive_url || ''}" placeholder="https://drive.google.com/drive/folders/...">
         <span class="hint">Part-timers will be redirected to this link when they tap the task.</span>
       </label>
       <label class="field"><span class="label">Task (what to do)</span>
-        <input name="title" maxlength="120" required value="${t?.title || ''}" placeholder="${isDriveInit ? 'e.g. Upload event photos to Drive' : 'e.g. Selfie at your post'}"></label>
+        <input name="title" maxlength="120" required value="${t?.title || ''}" placeholder="${initType === 'drive' ? 'e.g. Upload event photos to Drive' : 'e.g. Selfie at your post'}"></label>
       <label class="field"><span class="label">Instructions <small class="muted">(optional)</small></span>
         <textarea name="instructions" rows="3" maxlength="1000" placeholder="What should they upload or show?">${t?.instructions || ''}</textarea></label>
       <div class="field"><span class="label">When</span>
@@ -2582,7 +2491,7 @@ function taskModal(e, t, onDone) {
   for (const b of $$('[data-p]', m.el)) {
     b.onclick = () => {
       const p = TASK_PRESETS[Number(b.dataset.p)];
-      f.elements.task_type.value = 'photo';
+      f.elements.task_type.value = p.task_type || 'photo';
       syncType();
       f.elements.title.value = p.title;
       f.elements.instructions.value = p.instructions;
@@ -2594,10 +2503,11 @@ function taskModal(e, t, onDone) {
   f.elements.repeat_min.onfocus = () => { f.elements.when.value = 'repeat'; };
   f.onsubmit = (ev) => {
     ev.preventDefault();
-    const isDrive = f.elements.task_type.value === 'drive';
+    const tType = f.elements.task_type.value;
+    const isDrive = tType === 'drive';
     const whenVal = f.elements.when.value;
     const body = {
-      task_type: isDrive ? 'drive' : 'photo',
+      task_type: ['drive', 'check'].includes(tType) ? tType : 'photo',
       drive_url: isDrive ? f.elements.drive_url.value.trim() : null,
       title: f.elements.title.value,
       instructions: f.elements.instructions.value,
