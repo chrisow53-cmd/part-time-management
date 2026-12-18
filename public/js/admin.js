@@ -448,17 +448,22 @@ async function eventForm(view, id) {
 
       <section class="card form-section">
         <h2>Shift Execution: Rundown, Checklists &amp; Quantities</h2>
-        <label class="field"><span class="label">Chronological Event Rundown (one item per line: HH:MM - Title - Optional Note)</span>
-          <textarea name="rundown" rows="4" placeholder="09:30 - Call Time &amp; Briefing - Mandatory briefing &amp; attire check&#10;10:00 - Shift Starts - Station setup&#10;14:00 - Lunch Rotation - 30 min break&#10;18:00 - Shift Ends - Final tally &amp; checkout">${(() => {
-            try {
-              if (typeof e.rundown === 'string' && e.rundown.startsWith('[')) {
-                return JSON.parse(e.rundown).map((r) => `${r.time} - ${r.title}${r.note ? ` - ${r.note}` : ''}`).join('\n');
-              }
-            } catch {}
-            return e.rundown || '';
-          })()}</textarea>
-          <span class="hint">Crew will see this schedule with the active time block highlighted.</span>
-        </label>
+        <div class="field">
+          <div class="rundown-builder-head">
+            <div>
+              <span class="label" style="margin:0;">Chronological Event Rundown</span>
+              <span class="hint" style="display:block;margin-top:2px;">Start &amp; end times update automatically when you change your shift times. Add milestones or breaks in between.</span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="rundown-add">+ Add block</button>
+          </div>
+          <div class="tag-pick" id="rundown-presets" style="margin-top:4px;">
+            <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Lunch / Break Rotation|30 min staggered break">+ Lunch / Break</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Peak Crowd / Main Activation|All crew at assigned posts">+ Peak Activation</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Mid-Shift Check &amp; Stock Refill|Update live quantity tally">+ Mid-Shift Check</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="rundown-reset-sync" title="Sync start and end blocks to current shift times">↻ Sync Start &amp; End</button>
+          </div>
+          <div id="rundown-builder-list" class="rundown-builder-list"></div>
+        </div>
 
         <label class="field"><span class="label">Tap-to-Complete Shift Checklists (one task per line)</span>
           <textarea name="checklists" rows="3" placeholder="Arrive in designated head-to-toe attire&#10;Receive briefing from PIC&#10;Station / booth setup ready&#10;Clean up area and handover to PIC">${(() => {
@@ -867,8 +872,223 @@ async function eventForm(view, id) {
       </div>
     `);
   };
-  form.elements.batches.onchange = renderBatchInputs;
+  form.elements.batches.onchange = () => { renderBatchInputs(); syncRundownAnchors(); };
   renderBatchInputs();
+
+  // ---- Chronological Event Rundown Builder ----
+  const toMinutes = (hhmm) => {
+    const [h, m] = String(hhmm || '09:00').split(':').map(Number);
+    return (Number.isFinite(h) ? h : 9) * 60 + (Number.isFinite(m) ? m : 0);
+  };
+  const fromMinutes = (min) => {
+    const w = ((Math.round(min) % 1440) + 1440) % 1440;
+    return `${String(Math.floor(w / 60)).padStart(2, '0')}:${String(w % 60).padStart(2, '0')}`;
+  };
+  const fmt12h = (hhmm) => {
+    const [h, m] = String(hhmm || '00:00').split(':').map(Number);
+    const ampm = h >= 12 ? 'pm' : 'am';
+    const h12 = h % 12 || 12;
+    return `${hhmm} · ${h12}:${String(m).padStart(2, '0')} ${ampm}`;
+  };
+  const hhmmFromInput = (val, fallbackIso) => {
+    const s = val || toLocalInput(fallbackIso);
+    const m = String(s || '').match(/T(\d{2}:\d{2})/);
+    return m ? m[1] : '09:00';
+  };
+  const getShiftWindow = () => {
+    const batchCount = Number(form.elements.batches?.value) || 1;
+    let startVal = form.elements.start_at?.value || toLocalInput(e.start_at);
+    let endVal = form.elements.end_at?.value || toLocalInput(e.end_at);
+    if (batchCount > 1) {
+      const bStarts = [...$$('.batch-start', form)].map((i) => i.value).filter(Boolean).sort();
+      const bEnds = [...$$('.batch-end', form)].map((i) => i.value).filter(Boolean).sort();
+      if (bStarts.length) startVal = bStarts[0];
+      if (bEnds.length) endVal = bEnds[bEnds.length - 1];
+    }
+    const startHHMM = hhmmFromInput(startVal, e.start_at);
+    const endHHMM = hhmmFromInput(endVal, e.end_at);
+    const callMin = Math.max(0, Number(form.elements.call_time_min?.value ?? 30) || 0);
+    const callHHMM = callMin > 0 ? fromMinutes(toMinutes(startHHMM) - callMin) : startHHMM;
+    return { startHHMM, endHHMM, callHHMM, callMin };
+  };
+
+  let rundownItems = (() => {
+    const win = getShiftWindow();
+    let parsed = [];
+    try {
+      if (typeof e.rundown === 'string' && e.rundown.trim().startsWith('[')) {
+        parsed = JSON.parse(e.rundown);
+      } else if (typeof e.rundown === 'string' && e.rundown.trim()) {
+        parsed = e.rundown.trim().split('\n').map((line) => {
+          const parts = line.split('-').map((s) => s.trim());
+          return { time: parts[0] || win.startHHMM, title: parts[1] || 'Rundown Item', note: parts.slice(2).join(' - ') || '' };
+        });
+      }
+    } catch {}
+    if (Array.isArray(parsed) && parsed.length) {
+      return parsed.map((r) => {
+        const t = String(r.title || '').toLowerCase();
+        let kind = r.kind || null;
+        if (!kind) {
+          if (t.includes('call time')) kind = 'call';
+          else if (t.includes('shift start')) kind = 'start';
+          else if (t.includes('shift end')) kind = 'end';
+        }
+        return { time: r.time || win.startHHMM, title: r.title || '', note: r.note || '', kind };
+      });
+    }
+    const defaults = [];
+    if (win.callMin > 0) {
+      defaults.push({ time: win.callHHMM, title: 'Call Time & Briefing', note: 'Mandatory briefing & attire check', kind: 'call' });
+    }
+    defaults.push({ time: win.startHHMM, title: 'Shift Starts', note: 'Station setup & post check-in', kind: 'start' });
+    defaults.push({ time: win.endHHMM, title: 'Shift Ends', note: 'Final tally & checkout', kind: 'end' });
+    return defaults;
+  })();
+
+  const sortRundown = () => {
+    const win = getShiftWindow();
+    const base = toMinutes(win.callMin > 0 ? win.callHHMM : win.startHHMM);
+    const relMin = (t) => {
+      const m = toMinutes(t);
+      return m < base - 120 ? m + 1440 : m;
+    };
+    const kindOrder = { call: 0, start: 1, end: 3 };
+    rundownItems.sort((a, b) => {
+      const diff = relMin(a.time) - relMin(b.time);
+      if (diff !== 0) return diff;
+      return (kindOrder[a.kind] ?? 2) - (kindOrder[b.kind] ?? 2);
+    });
+  };
+
+  const buildTimeOptions = (selectedHHMM) => {
+    const win = getShiftWindow();
+    const startM = toMinutes(win.callMin > 0 ? win.callHHMM : win.startHHMM);
+    let endM = toMinutes(win.endHHMM);
+    if (endM <= startM) endM += 1440;
+    const set = new Set([win.startHHMM, win.endHHMM]);
+    if (win.callMin > 0) set.add(win.callHHMM);
+    if (selectedHHMM) set.add(selectedHHMM);
+    const firstSlot = Math.ceil(startM / 15) * 15;
+    for (let m = firstSlot; m <= endM; m += 15) {
+      set.add(fromMinutes(m));
+    }
+    const base = startM;
+    return [...set].sort((a, b) => {
+      const ma = toMinutes(a) < base - 120 ? toMinutes(a) + 1440 : toMinutes(a);
+      const mb = toMinutes(b) < base - 120 ? toMinutes(b) + 1440 : toMinutes(b);
+      return ma - mb;
+    });
+  };
+
+  const renderRundownBuilder = () => {
+    const box = $('#rundown-builder-list', form);
+    if (!box) return;
+    sortRundown();
+    mount(box, rundownItems.length ? rundownItems.map((item, idx) => {
+      const opts = buildTimeOptions(item.time);
+      const badgeLabel = item.kind === 'call' ? 'Call' : item.kind === 'start' ? 'Start' : item.kind === 'end' ? 'End' : `#${idx + 1}`;
+      const badgeCls = item.kind ? `rundown-badge-${item.kind}` : '';
+      return html`
+        <div class="rundown-builder-row ${item.kind ? `is-${item.kind}` : ''}" data-r-idx="${idx}">
+          <div class="rundown-row-top">
+            <span class="rundown-kind-pill ${badgeCls}">${badgeLabel}</span>
+            <select class="rundown-time-select" data-r-time="${idx}" aria-label="Time">
+              ${opts.map((t) => html`<option value="${t}" ${t === item.time ? 'selected' : ''}>${fmt12h(t)}</option>`)}
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm rundown-del-btn" data-r-del="${idx}" title="Remove block" aria-label="Remove block">×</button>
+          </div>
+          <div class="rundown-row-inputs">
+            <input class="rundown-title-input" data-r-title="${idx}" value="${item.title}" maxlength="80" placeholder="Title (e.g. Lunch Rotation)" required>
+            <input class="rundown-note-input" data-r-note="${idx}" value="${item.note || ''}" maxlength="140" placeholder="Optional note (e.g. 30 min break)">
+          </div>
+        </div>`;
+    }) : html`<div class="muted small" style="padding:10px 12px;border:1px dashed var(--line);border-radius:10px;">No rundown blocks yet. Click <b>+ Add block</b> or <b>↻ Sync Start &amp; End</b>.</div>`);
+
+    for (const sel of $$('[data-r-time]', box)) {
+      sel.onchange = () => {
+        const idx = Number(sel.dataset.rTime);
+        rundownItems[idx].time = sel.value;
+        rundownItems[idx].kind = null; // user manually chose a custom time
+        renderRundownBuilder();
+      };
+    }
+    for (const inp of $$('[data-r-title]', box)) {
+      inp.oninput = () => { rundownItems[Number(inp.dataset.rTitle)].title = inp.value; };
+    }
+    for (const inp of $$('[data-r-note]', box)) {
+      inp.oninput = () => { rundownItems[Number(inp.dataset.rNote)].note = inp.value; };
+    }
+    for (const del of $$('[data-r-del]', box)) {
+      del.onclick = () => {
+        rundownItems.splice(Number(del.dataset.rDel), 1);
+        renderRundownBuilder();
+      };
+    }
+  };
+
+  function syncRundownAnchors() {
+    const win = getShiftWindow();
+    for (const item of rundownItems) {
+      if (item.kind === 'call') item.time = win.callHHMM;
+      else if (item.kind === 'start') item.time = win.startHHMM;
+      else if (item.kind === 'end') item.time = win.endHHMM;
+    }
+    renderRundownBuilder();
+  }
+
+  const pickMidpointTime = () => {
+    const win = getShiftWindow();
+    const s = toMinutes(win.startHHMM);
+    let en = toMinutes(win.endHHMM);
+    if (en <= s) en += 1440;
+    const mid = Math.round(((s + en) / 2) / 15) * 15;
+    const candidate = fromMinutes(mid);
+    if (!rundownItems.some((r) => r.time === candidate)) return candidate;
+    for (let offset = 15; offset < (en - s); offset += 15) {
+      const t = fromMinutes(s + offset);
+      if (!rundownItems.some((r) => r.time === t)) return t;
+    }
+    return candidate;
+  };
+
+  const addRundownBlock = (title = '', note = '') => {
+    const time = pickMidpointTime();
+    rundownItems.push({ time, title, note, kind: null });
+    renderRundownBuilder();
+    const idx = rundownItems.findIndex((r) => r.time === time && r.title === title && r.note === note);
+    if (idx >= 0) $(`[data-r-title="${idx}"]`, form)?.focus();
+  };
+
+  $('#rundown-add', form)?.addEventListener('click', () => addRundownBlock('', ''));
+  for (const pb of $$('[data-rundown-preset]', form)) {
+    pb.onclick = () => {
+      const [title, note] = pb.dataset.rundownPreset.split('|');
+      addRundownBlock(title, note || '');
+    };
+  }
+  $('#rundown-reset-sync', form)?.addEventListener('click', () => {
+    const win = getShiftWindow();
+    if (!rundownItems.some((r) => r.kind === 'start')) {
+      rundownItems.push({ time: win.startHHMM, title: 'Shift Starts', note: 'Station setup & post check-in', kind: 'start' });
+    }
+    if (!rundownItems.some((r) => r.kind === 'end')) {
+      rundownItems.push({ time: win.endHHMM, title: 'Shift Ends', note: 'Final tally & checkout', kind: 'end' });
+    }
+    if (win.callMin > 0 && !rundownItems.some((r) => r.kind === 'call')) {
+      rundownItems.push({ time: win.callHHMM, title: 'Call Time & Briefing', note: 'Mandatory briefing & attire check', kind: 'call' });
+    }
+    syncRundownAnchors();
+    toast('Rundown synced with shift start & end times.');
+  });
+
+  form.elements.start_at?.addEventListener('change', syncRundownAnchors);
+  form.elements.end_at?.addEventListener('change', syncRundownAnchors);
+  form.elements.call_time_min?.addEventListener('input', syncRundownAnchors);
+  $('#batch-schedules-wrap', form)?.addEventListener('change', (ev) => {
+    if (ev.target.closest('.batch-start, .batch-end')) syncRundownAnchors();
+  });
+  renderRundownBuilder();
   let coords = e.lat != null ? { lat: e.lat, lng: e.lng } : null;
   const picker = pickerMap($('#picker'), {
     lat: e.lat, lng: e.lng, radius: e.radius_m,
@@ -967,12 +1187,11 @@ async function eventForm(view, id) {
     f.languages = [...fd.getAll('language'), ...splitTags(f.languages_other)];
     if (!coords) return toast('Drop a pin on the map for the check-in location.', 'error');
 
-    // Parse rundown lines
-    const rawRundown = form.elements.rundown ? form.elements.rundown.value.trim() : '';
-    const rundownList = rawRundown ? rawRundown.split('\n').map((line) => {
-      const parts = line.split('-').map((s) => s.trim());
-      return { time: parts[0] || '09:00', title: parts[1] || 'Rundown Item', note: parts.slice(2).join(' - ') || '' };
-    }).filter((r) => r.title) : [];
+    // Chronological rundown list from builder
+    sortRundown();
+    const rundownList = rundownItems
+      .map((r) => ({ time: r.time || '09:00', title: String(r.title || '').trim(), note: String(r.note || '').trim() }))
+      .filter((r) => r.title);
 
     // Parse checklists lines
     const rawChecklists = form.elements.checklists ? form.elements.checklists.value.trim() : '';

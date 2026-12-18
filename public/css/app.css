@@ -2615,3 +2615,105 @@ select.input-locked {
   box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.18);
   transition: box-shadow 0.2s ease;
 }
+
+/* ---------- Chronological Event Rundown Builder ---------- */
+.rundown-builder-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rundown-builder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.rundown-builder-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.02));
+}
+
+.rundown-builder-row.is-call {
+  border-left-color: #f59e0b;
+}
+
+.rundown-builder-row.is-start {
+  border-left-color: #10b981;
+}
+
+.rundown-builder-row.is-end {
+  border-left-color: #6366f1;
+}
+
+.rundown-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rundown-kind-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.rundown-badge-call {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.rundown-badge-start {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.rundown-badge-end {
+  background: rgba(99, 102, 241, 0.18);
+  color: #a5b4fc;
+}
+
+.rundown-time-select {
+  flex: 1;
+  min-width: 140px;
+  max-width: 210px;
+}
+
+.rundown-del-btn {
+  margin-left: auto;
+  min-width: 30px;
+  padding: 4px 8px;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.rundown-row-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .rundown-row-inputs {
+    grid-template-columns: 1fr;
+  }
+  .rundown-time-select {
+    max-width: none;
+  }
+}
