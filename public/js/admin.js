@@ -888,7 +888,7 @@ async function eventForm(view, id) {
     const [h, m] = String(hhmm || '00:00').split(':').map(Number);
     const ampm = h >= 12 ? 'pm' : 'am';
     const h12 = h % 12 || 12;
-    return `${hhmm} · ${h12}:${String(m).padStart(2, '0')} ${ampm}`;
+    return `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
   };
   const hhmmFromInput = (val, fallbackIso) => {
     const s = val || toLocalInput(fallbackIso);
