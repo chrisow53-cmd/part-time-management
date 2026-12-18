@@ -449,33 +449,38 @@ async function eventForm(view, id) {
       <section class="card form-section">
         <h2>Shift Execution: Rundown, Checklists &amp; Quantities</h2>
         <div class="field">
-          <div class="rundown-builder-head">
-            <div>
-              <span class="label" style="margin:0;">Chronological Event Rundown</span>
-              <span class="hint" style="display:block;margin-top:2px;">Start &amp; end times update automatically when you change your shift times. Add milestones or breaks in between.</span>
-            </div>
-            <button type="button" class="btn btn-ghost btn-sm" id="rundown-add">+ Add block</button>
-          </div>
-          <div class="tag-pick" id="rundown-presets" style="margin-top:4px;">
+          <span class="label">Chronological Event Rundown</span>
+          <span class="hint" style="margin-top:-2px;">Call, start &amp; end times sync automatically with your shift schedule. Add breaks or milestones in between.</span>
+          <div id="rundown-builder-list" class="rundown-timeline-editor"></div>
+          <div class="tag-pick" id="rundown-presets" style="margin-top:6px;">
+            <button type="button" class="btn btn-primary btn-sm" id="rundown-add">+ Add block</button>
             <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Lunch / Break Rotation|30 min staggered break">+ Lunch / Break</button>
             <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Peak Crowd / Main Activation|All crew at assigned posts">+ Peak Activation</button>
             <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Mid-Shift Check &amp; Stock Refill|Update live quantity tally">+ Mid-Shift Check</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="rundown-reset-sync" title="Sync start and end blocks to current shift times">↻ Sync Start &amp; End</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="rundown-reset-sync" hidden>↻ Restore Start &amp; End</button>
           </div>
-          <div id="rundown-builder-list" class="rundown-builder-list"></div>
         </div>
 
-        <label class="field"><span class="label">Tap-to-Complete Shift Checklists (one task per line)</span>
-          <textarea name="checklists" rows="3" placeholder="Arrive in designated head-to-toe attire&#10;Receive briefing from PIC&#10;Station / booth setup ready&#10;Clean up area and handover to PIC">${(() => {
-            try {
-              if (typeof e.checklists === 'string' && e.checklists.startsWith('[')) {
-                return JSON.parse(e.checklists).join('\n');
-              }
-            } catch {}
-            return e.checklists || '';
-          })()}</textarea>
-          <span class="hint">Simple tap-to-complete tasks for crew during their shift.</span>
-        </label>
+        <div class="field">
+          <span class="label">Tap-to-Complete Shift Checklists</span>
+          <span class="hint" style="margin-top:-2px;">Crew tap these SOP tasks off during their shift.</span>
+          <div class="tag-pick" id="checklist-presets" style="margin-top:4px;">
+            ${[
+              'Arrive in designated head-to-toe attire',
+              'Report to PIC for briefing',
+              'Station / booth setup ready',
+              'Clean up area & handover to PIC',
+              'Return uniform / event props',
+            ].map((cPreset) => html`
+              <button type="button" class="btn btn-ghost btn-sm" data-checklist-preset="${cPreset}">+ ${cPreset}</button>
+            `)}
+          </div>
+          <div class="add-row" style="margin-top:4px;">
+            <input id="checklist-add-input" placeholder="Add a checklist task (e.g. Bring IC / staff pass)" maxlength="140">
+            <button type="button" class="btn btn-ghost btn-sm" id="checklist-add-btn">+ Add</button>
+          </div>
+          <div id="checklist-builder-list" class="checklist-builder-list"></div>
+        </div>
 
         <div class="field">
           <span class="label">Quantity Reporting Targets <small class="muted">(optional)</small></span>
@@ -985,31 +990,41 @@ async function eventForm(view, id) {
     const box = $('#rundown-builder-list', form);
     if (!box) return;
     sortRundown();
+    const win = getShiftWindow();
+    const restoreBtn = $('#rundown-reset-sync', form);
+    if (restoreBtn) {
+      const missingStart = !rundownItems.some((r) => r.kind === 'start');
+      const missingEnd = !rundownItems.some((r) => r.kind === 'end');
+      const missingCall = win.callMin > 0 && !rundownItems.some((r) => r.kind === 'call');
+      restoreBtn.hidden = !(missingStart || missingEnd || missingCall);
+    }
+
     mount(box, rundownItems.length ? rundownItems.map((item, idx) => {
       const opts = buildTimeOptions(item.time);
-      const badgeLabel = item.kind === 'call' ? 'Call' : item.kind === 'start' ? 'Start' : item.kind === 'end' ? 'End' : `#${idx + 1}`;
-      const badgeCls = item.kind ? `rundown-badge-${item.kind}` : '';
+      const isAnchor = item.kind === 'call' || item.kind === 'start' || item.kind === 'end';
+      const anchorLabel = item.kind === 'call' ? 'Call' : item.kind === 'start' ? 'Start' : 'End';
       return html`
-        <div class="rundown-builder-row ${item.kind ? `is-${item.kind}` : ''}" data-r-idx="${idx}">
-          <div class="rundown-row-top">
-            <span class="rundown-kind-pill ${badgeCls}">${badgeLabel}</span>
-            <select class="rundown-time-select" data-r-time="${idx}" aria-label="Time">
-              ${opts.map((t) => html`<option value="${t}" ${t === item.time ? 'selected' : ''}>${fmt12h(t)}</option>`)}
-            </select>
-            <button type="button" class="btn btn-ghost btn-sm rundown-del-btn" data-r-del="${idx}" title="Remove block" aria-label="Remove block">×</button>
-          </div>
-          <div class="rundown-row-inputs">
+        <div class="rundown-tl-item ${item.kind ? `is-${item.kind}` : ''}" data-r-idx="${idx}">
+          <span class="rundown-tl-dot" aria-hidden="true"></span>
+          <div class="rundown-tl-body">
+            <div class="rundown-tl-top">
+              ${isAnchor
+                ? html`<span class="rundown-anchor-pill rundown-badge-${item.kind}">${anchorLabel} · ${fmt12h(item.time)}</span>`
+                : html`<select class="rundown-time-select" data-r-time="${idx}" aria-label="Time">
+                    ${opts.map((t) => html`<option value="${t}" ${t === item.time ? 'selected' : ''}>${fmt12h(t)}</option>`)}
+                  </select>`}
+              <button type="button" class="btn btn-ghost btn-sm rundown-del-btn" data-r-del="${idx}" title="Remove block" aria-label="Remove block">×</button>
+            </div>
             <input class="rundown-title-input" data-r-title="${idx}" value="${item.title}" maxlength="80" placeholder="Title (e.g. Lunch Rotation)" required>
             <input class="rundown-note-input" data-r-note="${idx}" value="${item.note || ''}" maxlength="140" placeholder="Optional note (e.g. 30 min break)">
           </div>
         </div>`;
-    }) : html`<div class="muted small" style="padding:10px 12px;border:1px dashed var(--line);border-radius:10px;">No rundown blocks yet. Click <b>+ Add block</b> or <b>↻ Sync Start &amp; End</b>.</div>`);
+    }) : html`<div class="muted small" style="padding:10px 12px;border:1px dashed var(--line);border-radius:10px;">No rundown blocks yet. Click <b>+ Add block</b> below.</div>`);
 
     for (const sel of $$('[data-r-time]', box)) {
       sel.onchange = () => {
         const idx = Number(sel.dataset.rTime);
         rundownItems[idx].time = sel.value;
-        rundownItems[idx].kind = null; // user manually chose a custom time
         renderRundownBuilder();
       };
     }
@@ -1026,6 +1041,70 @@ async function eventForm(view, id) {
       };
     }
   };
+
+  // ---- Interactive Tap-to-Complete Checklist Builder ----
+  let checklistItems = (() => {
+    try {
+      if (typeof e.checklists === 'string' && e.checklists.trim().startsWith('[')) {
+        const arr = JSON.parse(e.checklists);
+        if (Array.isArray(arr)) return arr.map((s) => String(s || '').trim()).filter(Boolean);
+      } else if (typeof e.checklists === 'string' && e.checklists.trim()) {
+        return e.checklists.split('\n').map((s) => s.trim()).filter(Boolean);
+      }
+    } catch {}
+    return [];
+  })();
+
+  const renderChecklistBuilder = () => {
+    const box = $('#checklist-builder-list', form);
+    if (!box) return;
+    mount(box, checklistItems.length ? checklistItems.map((textVal, idx) => html`
+      <div class="checklist-builder-row">
+        <span class="checklist-box-icon" aria-hidden="true">☐</span>
+        <input class="checklist-item-input" data-cl-idx="${idx}" value="${textVal}" maxlength="140" placeholder="Checklist task…">
+        <button type="button" class="btn btn-ghost btn-sm" data-cl-del="${idx}" title="Remove task" aria-label="Remove task">×</button>
+      </div>`) : html`<span class="muted small">No checklist tasks yet (optional). Tap a preset above or add your own.</span>`);
+
+    for (const inp of $$('[data-cl-idx]', box)) {
+      inp.oninput = () => { checklistItems[Number(inp.dataset.clIdx)] = inp.value; };
+    }
+    for (const del of $$('[data-cl-del]', box)) {
+      del.onclick = () => {
+        checklistItems.splice(Number(del.dataset.clDel), 1);
+        renderChecklistBuilder();
+      };
+    }
+  };
+  renderChecklistBuilder();
+
+  const addChecklistItem = (val) => {
+    const clean = String(val || '').trim();
+    if (!clean) return toast('Enter a checklist task first.', 'error');
+    if (checklistItems.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      return toast(`"${clean}" is already in the checklist.`);
+    }
+    checklistItems.push(clean);
+    renderChecklistBuilder();
+  };
+
+  for (const pb of $$('[data-checklist-preset]', form)) {
+    pb.onclick = () => addChecklistItem(pb.dataset.checklistPreset);
+  }
+  const clInput = $('#checklist-add-input', form);
+  const clBtn = $('#checklist-add-btn', form);
+  if (clBtn && clInput) {
+    clBtn.onclick = () => {
+      addChecklistItem(clInput.value);
+      clInput.value = '';
+      clInput.focus();
+    };
+    clInput.onkeydown = (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        clBtn.click();
+      }
+    };
+  }
 
   function syncRundownAnchors() {
     const win = getShiftWindow();
@@ -1193,9 +1272,8 @@ async function eventForm(view, id) {
       .map((r) => ({ time: r.time || '09:00', title: String(r.title || '').trim(), note: String(r.note || '').trim() }))
       .filter((r) => r.title);
 
-    // Parse checklists lines
-    const rawChecklists = form.elements.checklists ? form.elements.checklists.value.trim() : '';
-    const checklistsList = rawChecklists ? rawChecklists.split('\n').map((s) => s.trim()).filter(Boolean) : [];
+    // Interactive checklists list
+    const checklistsList = checklistItems.map((s) => String(s || '').trim()).filter(Boolean);
 
     // Quantity targets list
     const qtyList = qtyTargetsList.map((q) => ({ name: q.name, ...(q.target ? { target: q.target } : {}) }));
