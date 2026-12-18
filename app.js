@@ -1959,10 +1959,16 @@ app.get('/api/admin/events/:id/export/payouts.xls', need('admin'), async (req, r
   }
 });
 
-async function getUnpaidPayoutRows(_organiserId, { eventId = null } = {}) {
+async function getPayoutRows(_organiserId, { eventId = null, paid = false } = {}) {
   const nowIsoStr = nowIso();
-  const params = [nowIsoStr];
+  const params = [];
   let whereExtra = '';
+  if (paid) {
+    whereExtra += ' AND a.paid_at IS NOT NULL';
+  } else {
+    whereExtra += ' AND a.paid_at IS NULL AND e.end_at <= ?';
+    params.push(nowIsoStr);
+  }
   if (eventId) {
     whereExtra += ' AND e.id = ?';
     params.push(eventId);
@@ -1977,10 +1983,8 @@ async function getUnpaidPayoutRows(_organiserId, { eventId = null } = {}) {
     JOIN users u ON u.id = a.worker_id
     LEFT JOIN profiles p ON p.user_id = a.worker_id
     WHERE a.status = 'approved'
-      AND a.paid_at IS NULL
-      AND e.end_at <= ?
       ${whereExtra}
-    ORDER BY e.end_at DESC, u.name ASC
+    ORDER BY ${paid ? 'a.paid_at DESC' : 'e.end_at DESC'}, u.name ASC
   `, ...params);
 
   const eventIds = [...new Set(rows.map((r) => r.ev_id))];
@@ -2072,6 +2076,7 @@ async function getUnpaidPayoutRows(_organiserId, { eventId = null } = {}) {
       deduction_reason: r.deduction_reason || '',
       bonus_amount: r.bonus_amount || 0,
       final_amount: finalAmount,
+      paid_at: r.paid_at || null,
       ended,
       live,
     };
@@ -2086,14 +2091,19 @@ async function getUnpaidPayoutRows(_organiserId, { eventId = null } = {}) {
 
 app.get('/api/admin/unpaid-payouts', need('admin'), route(async (req) => {
   const eventId = req.query.event_id ? int(req.query.event_id) : null;
-  return await getUnpaidPayoutRows(req.user.id, { eventId });
+  const [unpaid, paid] = await Promise.all([
+    getPayoutRows(req.user.id, { eventId, paid: false }),
+    getPayoutRows(req.user.id, { eventId, paid: true }),
+  ]);
+  return { ...unpaid, paidItems: paid.items, paidEvents: paid.events };
 }));
 
 app.get('/api/admin/unpaid-payouts/export.xls', need('admin'), async (req, res, next) => {
   try {
     const eventId = req.query.event_id ? int(req.query.event_id) : null;
+    const isPaid = req.query.status === 'paid';
     const q = (req.query.q || '').trim().toLowerCase();
-    const { items } = await getUnpaidPayoutRows(req.user.id, { eventId });
+    const { items } = await getPayoutRows(req.user.id, { eventId, paid: isPaid });
     const list = q
       ? items.filter((x) => `${x.worker_name} ${x.bank_summary} ${x.event_title} ${x.chosen_roles}`.toLowerCase().includes(q))
       : items;

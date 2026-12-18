@@ -32,11 +32,16 @@ async function payoutsPage(view) {
 
   const data = await cachedApi('/api/admin/unpaid-payouts');
   const allItems = data.items || [];
-  const eventsList = data.events || [];
+  const allPaidItems = data.paidItems || [];
+  const eventsMap = new Map();
+  for (const ev of [...(data.events || []), ...(data.paidEvents || [])]) {
+    if (!eventsMap.has(ev.id)) eventsMap.set(ev.id, ev);
+  }
+  const eventsList = [...eventsMap.values()];
 
   const renderPage = () => {
     const q = query.trim().toLowerCase();
-    const filtered = allItems.filter((item) => {
+    const filterList = (list) => list.filter((item) => {
       if (eventFilter && String(item.event_id) !== eventFilter) return false;
       if (q) {
         const hay = `${item.worker_name} ${item.bank_summary} ${item.event_title} ${item.chosen_roles}`.toLowerCase();
@@ -44,6 +49,8 @@ async function payoutsPage(view) {
       }
       return true;
     });
+    const filtered = filterList(allItems);
+    const paidFiltered = filterList(allPaidItems);
 
     const filteredIds = new Set(filtered.map((x) => x.application_id));
     for (const id of [...selectedIds]) {
@@ -51,6 +58,7 @@ async function payoutsPage(view) {
     }
 
     const totalOutstanding = filtered.reduce((sum, x) => sum + (Number(x.final_amount) || 0), 0);
+    const totalPaid = paidFiltered.reduce((sum, x) => sum + (Number(x.final_amount) || 0), 0);
     const uniqueEvents = new Set(filtered.map((x) => x.event_id)).size;
     const selectedItems = filtered.filter((x) => selectedIds.has(x.application_id));
     const selectedTotal = selectedItems.reduce((sum, x) => sum + (Number(x.final_amount) || 0), 0);
@@ -61,6 +69,9 @@ async function payoutsPage(view) {
     if (eventFilter) exportParams.set('event_id', eventFilter);
     if (q) exportParams.set('q', query.trim());
     const exportUrl = `/api/admin/unpaid-payouts/export.xls?${exportParams.toString()}`;
+    const paidExportParams = new URLSearchParams(exportParams);
+    paidExportParams.set('status', 'paid');
+    const paidExportUrl = `/api/admin/unpaid-payouts/export.xls?${paidExportParams.toString()}`;
 
     mount(view, html`
       <div class="page-head">
@@ -170,6 +181,72 @@ async function payoutsPage(view) {
           </table>
         </div>
       ` : empty('No unpaid payouts', 'All completed shifts have been paid.')}
+
+      <div class="page-head" style="margin-top: 26px;">
+        <div>
+          <h2 style="margin:0;">Already Paid <small class="muted" style="font-size:.85rem;font-weight:500;">(${paidFiltered.length} · ${money(totalPaid)})</small></h2>
+          <p class="muted small" style="margin: 2px 0 0;">Completed shifts that have already been paid out</p>
+        </div>
+        ${paidFiltered.length ? html`
+          <a href="${paidExportUrl}" class="btn btn-ghost btn-sm" download>
+            ${raw(icons.download)} Download Paid (.xls)
+          </a>` : ''}
+      </div>
+
+      ${paidFiltered.length ? html`
+        <div class="card payouts-table-wrap">
+          <table class="payouts-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Bank Details</th>
+                <th class="num">Final Payout</th>
+                <th>Event</th>
+                <th>When</th>
+                <th>Paid Date</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${paidFiltered.map((item) => {
+                const adj = Math.round(((item.bonus_amount || 0) - (item.deduction || 0)) * 100) / 100;
+                return html`
+                  <tr>
+                    <td>
+                      <a href="#/crew/${item.worker_id}" class="payout-name-link"><b>${item.worker_name}</b></a>
+                      ${item.chosen_roles || item.batch_label ? html`
+                        <div class="small muted">${[item.batch_label, item.chosen_roles].filter(Boolean).join(' · ')}</div>` : ''}
+                    </td>
+                    <td>
+                      ${item.bank_name && item.bank_account_no ? html`
+                        <div><b>${item.bank_name}</b> · <span class="mono">${item.bank_account_no}</span></div>
+                        <div class="small muted">${item.bank_account_name}</div>
+                      ` : html`<span class="warn small">Missing bank details</span>`}
+                    </td>
+                    <td class="num">
+                      <b>${money(item.final_amount)}</b>
+                      ${adj !== 0 ? html`<div class="small ${adj < 0 ? 'warn' : 'checked'}">${adj > 0 ? `+${money(adj)}` : `−${money(Math.abs(adj))}`}</div>` : ''}
+                    </td>
+                    <td>
+                      <a href="#/events/${item.event_id}" class="payout-event-link">${item.event_title}</a>
+                    </td>
+                    <td>
+                      <div>${fmtDate(item.start_at)}</div>
+                      <div class="small muted">${fmtTime(item.start_at)} – ${fmtTime(item.end_at)}</div>
+                    </td>
+                    <td>
+                      <span class="chip chip-approved">Paid</span>
+                      ${item.paid_at ? html`<div class="small muted" style="margin-top:3px;">${fmtDate(item.paid_at)}</div>` : ''}
+                    </td>
+                    <td>
+                      <button type="button" class="btn btn-ghost btn-sm" data-mark-unpaid="${item.application_id}" data-worker="${item.worker_name}">Undo</button>
+                    </td>
+                  </tr>`;
+              })}
+            </tbody>
+          </table>
+        </div>
+      ` : empty('No paid payouts yet', 'Marked payouts will appear here for record keeping.')}
     `);
 
     const searchIn = $('#payout-search', view);
@@ -278,6 +355,22 @@ async function payoutsPage(view) {
             await payoutsPage(view);
           });
         };
+      };
+    }
+
+    for (const b of $$('[data-mark-unpaid]', view)) {
+      b.onclick = async () => {
+        const appId = Number(b.dataset.markUnpaid);
+        const wName = b.dataset.worker;
+        if (!(await confirmDialog({ title: 'Move back to unpaid?', body: `Mark ${wName}'s payout as unpaid again?`, okLabel: 'Mark Unpaid' }))) return;
+        await busy(b, async () => {
+          await api(`/api/admin/applications/${appId}/paid`, {
+            method: 'POST',
+            body: { paid: false },
+          });
+          toast(`Moved ${wName} back to unpaid`);
+          await payoutsPage(view);
+        });
       };
     }
   };
