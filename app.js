@@ -389,6 +389,7 @@ app.put('/api/profile', need('worker'), route(async (req) => {
   // Read payment details: strictly locked to 'Bank transfer' and req.user.name
   const pay = readPayDetails(b, req.user);
 
+  const idType = b.id_type === 'passport' ? 'passport' : (b.id_type === 'ic' ? 'ic' : (current.id_type || 'ic'));
   let p;
   if (isAlreadyComplete) {
     // Allow updating editable profile fields (phone, city, DOB, gender, height, languages, photos, and bank details)
@@ -398,7 +399,8 @@ app.put('/api/profile', need('worker'), route(async (req) => {
       phone: text(b.phone, 40) || current.phone,
       city: b.city !== undefined ? (text(b.city, 100) || current.city) : current.city,
       birth_date: b.birth_date !== undefined ? (text(b.birth_date, 10) || null) : current.birth_date,
-      ic_number: b.ic_number !== undefined ? validateMalaysianIC(b.ic_number) : (current.ic_number || null),
+      id_type: idType,
+      ic_number: b.ic_number !== undefined ? validateIdNumber(b.ic_number, idType) : (current.ic_number || null),
       gender: b.gender !== undefined ? (text(b.gender, 20) || null) : current.gender,
       height_cm: b.height_cm !== undefined ? (b.height_cm ? int(b.height_cm) || null : null) : current.height_cm,
       languages: b.languages !== undefined ? text(b.languages, 200) : current.languages,
@@ -417,7 +419,8 @@ app.put('/api/profile', need('worker'), route(async (req) => {
     p = {
       phone: text(b.phone, 40),
       birth_date: text(b.birth_date, 10) || null,
-      ic_number: validateMalaysianIC(b.ic_number),
+      id_type: idType,
+      ic_number: validateIdNumber(b.ic_number, idType),
       gender: text(b.gender, 20) || null,
       height_cm: b.height_cm ? int(b.height_cm) || null : null,
       city: text(b.city, 100),
@@ -509,12 +512,12 @@ app.put('/api/profile', need('worker'), route(async (req) => {
   }
 
   await db.run(`
-    INSERT INTO profiles (user_id, phone, birth_date, ic_number, gender, height_cm, city, languages, experience, skills, about,
+    INSERT INTO profiles (user_id, phone, birth_date, id_type, ic_number, gender, height_cm, city, languages, experience, skills, about,
                           avatar, ic_front, ic_back, body_front, body_back, past_photos, gear_certs, certificates,
                           resume, resume_name, pay_method, bank_name, bank_account_name, bank_account_no, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (user_id) DO UPDATE SET
-      phone = excluded.phone, birth_date = excluded.birth_date, ic_number = excluded.ic_number, gender = excluded.gender,
+      phone = excluded.phone, birth_date = excluded.birth_date, id_type = excluded.id_type, ic_number = excluded.ic_number, gender = excluded.gender,
       height_cm = excluded.height_cm, city = excluded.city, languages = excluded.languages,
       experience = excluded.experience, skills = excluded.skills, about = excluded.about,
       avatar = excluded.avatar, ic_front = excluded.ic_front, ic_back = excluded.ic_back,
@@ -524,7 +527,7 @@ app.put('/api/profile', need('worker'), route(async (req) => {
       pay_method = excluded.pay_method, bank_name = excluded.bank_name,
       bank_account_name = excluded.bank_account_name, bank_account_no = excluded.bank_account_no,
       updated_at = excluded.updated_at`,
-    req.user.id, p.phone, p.birth_date, p.ic_number, p.gender, p.height_cm, p.city, p.languages, p.experience, p.skills,
+    req.user.id, p.phone, p.birth_date, p.id_type, p.ic_number, p.gender, p.height_cm, p.city, p.languages, p.experience, p.skills,
     p.about, p.avatar, p.ic_front, p.ic_back, p.body_front, p.body_back, p.past_photos, p.gear_certs, p.certificates,
     p.resume, p.resume_name, p.pay_method, p.bank_name, p.bank_account_name, p.bank_account_no, nowIso());
 
@@ -559,6 +562,19 @@ const BANK_DIGIT_RULES = {
   Other: { min: 8, max: 18, label: '8–18 digits' },
 };
 const PAY_FIELDS = ['pay_method', 'bank_name', 'bank_account_name', 'bank_account_no'];
+
+function validateIdNumber(raw, idType = 'ic') {
+  const s = text(raw, 24);
+  if (!s) return null;
+  if (idType === 'passport') {
+    const clean = s.replace(/\s+/g, '').toUpperCase();
+    if (!/^[A-Z0-9]{6,15}$/.test(clean) || !/\d/.test(clean)) {
+      fail(400, 'Passport number must be 6–15 letters and numbers (no spaces or symbols, e.g. A12345678).');
+    }
+    return clean;
+  }
+  return validateMalaysianIC(s);
+}
 
 function validateMalaysianIC(raw) {
   const s = text(raw, 20);

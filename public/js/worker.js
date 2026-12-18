@@ -2154,10 +2154,16 @@ async function profile(view) {
             ${['', 'Female', 'Male', 'Other', 'Prefer not to say'].map((g) => html`<option value="${g}" ${p.gender === g ? 'selected' : ''}>${g || '—'}</option>`)}</select></label>
         </div>
 
-        <div class="field-row">
-          <label class="field"><span class="label">Malaysian IC / NRIC Number</span>
-            <input name="ic_number" inputmode="numeric" maxlength="14" value="${p.ic_number || ''}" placeholder="e.g. 990512-14-5678">
-            <span class="hint" id="ic-num-hint">12 digits · numbers only (YYMMDD-PB-###G). Auto-fills when you upload IC Front.</span>
+        <div class="field-row field-row-3">
+          <label class="field"><span class="label">ID Type</span>
+            <select name="id_type">
+              <option value="ic" ${(p.id_type || 'ic') === 'ic' ? 'selected' : ''}>Malaysian IC</option>
+              <option value="passport" ${p.id_type === 'passport' ? 'selected' : ''}>Passport</option>
+            </select>
+          </label>
+          <label class="field"><span class="label" id="ic-num-label">${p.id_type === 'passport' ? 'Passport Number' : 'Malaysian IC / NRIC Number'}</span>
+            <input name="ic_number" inputmode="${p.id_type === 'passport' ? 'text' : 'numeric'}" maxlength="${p.id_type === 'passport' ? '15' : '14'}" value="${p.ic_number || ''}" placeholder="${p.id_type === 'passport' ? 'e.g. A12345678' : 'e.g. 990512-14-5678'}">
+            <span class="hint" id="ic-num-hint">${p.id_type === 'passport' ? '6–15 characters · letters & numbers (e.g. A12345678).' : '12 digits · numbers only (YYMMDD-PB-###G). Auto-fills when you upload IC Front.'}</span>
           </label>
           <label class="field"><span class="label">Height (cm)</span><input name="height_cm" type="number" min="100" max="230" value="${p.height_cm || ''}" placeholder="e.g. 170"></label>
         </div>
@@ -2174,11 +2180,11 @@ async function profile(view) {
 
       <section class="card form-section">
         <h2>ID &amp; Photos</h2>
-        <p class="hint">Upload clear photos of your Malaysian IC and full-body shots for event uniform fitting.</p>
+        <p class="hint" id="id-photos-hint">${p.id_type === 'passport' ? 'Upload clear photos of your Passport bio page, visa/pass, and full-body shots for event uniform fitting.' : 'Upload clear photos of your Malaysian IC and full-body shots for event uniform fitting.'}</p>
 
         <div class="kyc-grid">
           <div class="kyc-upload-card">
-            <span class="label">Malaysian IC (Front) *</span>
+            <span class="label" id="ic-front-label">${p.id_type === 'passport' ? 'Passport Photo Page *' : 'Malaysian IC (Front) *'}</span>
             <label class="kyc-drop" id="ic-front-drop">
               <input type="file" accept="image/*" id="ic-front-in" hidden>
               ${p.ic_front ? html`<img src="${p.ic_front}" class="kyc-preview" alt="IC Front" data-img-preview="${p.ic_front}" data-img-title="Malaysian IC (Front)" style="cursor:pointer;" title="Click to view full image"><span class="retake">Change</span>`
@@ -2187,7 +2193,7 @@ async function profile(view) {
           </div>
 
           <div class="kyc-upload-card">
-            <span class="label">Malaysian IC (Back) *</span>
+            <span class="label" id="ic-back-label">${p.id_type === 'passport' ? 'Visa / Student Pass / Back *' : 'Malaysian IC (Back) *'}</span>
             <label class="kyc-drop" id="ic-back-drop">
               <input type="file" accept="image/*" id="ic-back-in" hidden>
               ${p.ic_back ? html`<img src="${p.ic_back}" class="kyc-preview" alt="IC Back" data-img-preview="${p.ic_back}" data-img-title="Malaysian IC (Back)" style="cursor:pointer;" title="Click to view full image"><span class="retake">Change</span>`
@@ -2304,15 +2310,50 @@ async function profile(view) {
 
   const pf = $('#pf');
 
-  if (pf.elements.ic_number) {
-    pf.elements.ic_number.oninput = () => {
-      const digits = pf.elements.ic_number.value.replace(/\D/g, '').slice(0, 12);
-      let formatted = digits;
-      if (digits.length > 8) formatted = `${digits.slice(0, 6)}-${digits.slice(6, 8)}-${digits.slice(8)}`;
-      else if (digits.length > 6) formatted = `${digits.slice(0, 6)}-${digits.slice(6)}`;
-      pf.elements.ic_number.value = formatted;
+  const syncIdTypeUi = () => {
+    const isPassport = pf.elements.id_type?.value === 'passport';
+    const inp = pf.elements.ic_number;
+    const lbl = $('#ic-num-label', pf);
+    const hint = $('#ic-num-hint', pf);
+    const fLbl = $('#ic-front-label', pf);
+    const bLbl = $('#ic-back-label', pf);
+    const pHint = $('#id-photos-hint', pf);
+    if (lbl) lbl.textContent = isPassport ? 'Passport Number' : 'Malaysian IC / NRIC Number';
+    if (hint) hint.textContent = isPassport
+      ? '6–15 characters · letters & numbers (no spaces/symbols, e.g. A12345678).'
+      : '12 digits · numbers only (YYMMDD-PB-###G). Auto-fills when you upload IC Front.';
+    if (fLbl) fLbl.textContent = isPassport ? 'Passport Photo Page *' : 'Malaysian IC (Front) *';
+    if (bLbl) bLbl.textContent = isPassport ? 'Visa / Student Pass / Back *' : 'Malaysian IC (Back) *';
+    if (pHint) pHint.textContent = isPassport
+      ? 'Upload clear photos of your Passport bio page, visa/pass, and full-body shots for event uniform fitting.'
+      : 'Upload clear photos of your Malaysian IC and full-body shots for event uniform fitting.';
+    if (inp) {
+      inp.inputMode = isPassport ? 'text' : 'numeric';
+      inp.maxLength = isPassport ? 15 : 14;
+      inp.placeholder = isPassport ? 'e.g. A12345678' : 'e.g. 990512-14-5678';
+    }
+  };
+  if (pf.elements.id_type) {
+    pf.elements.id_type.onchange = () => {
+      syncIdTypeUi();
+      if (pf.elements.ic_number) pf.elements.ic_number.dispatchEvent(new Event('input'));
     };
   }
+  if (pf.elements.ic_number) {
+    pf.elements.ic_number.oninput = () => {
+      const isPassport = pf.elements.id_type?.value === 'passport';
+      if (isPassport) {
+        pf.elements.ic_number.value = pf.elements.ic_number.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 15);
+      } else {
+        const digits = pf.elements.ic_number.value.replace(/\D/g, '').slice(0, 12);
+        let formatted = digits;
+        if (digits.length > 8) formatted = `${digits.slice(0, 6)}-${digits.slice(6, 8)}-${digits.slice(8)}`;
+        else if (digits.length > 6) formatted = `${digits.slice(0, 6)}-${digits.slice(6)}`;
+        pf.elements.ic_number.value = formatted;
+      }
+    };
+  }
+  syncIdTypeUi();
 
   const updateBankHint = () => {
     const bName = pf.elements.bank_name?.value;
@@ -2643,19 +2684,27 @@ async function profile(view) {
     if (!p.body_back && !bodyBackData) return focusMissing($('#body-back-drop'), 'Please upload your Full-Body Photo (Back).');
     if ((!p.resume || removeResume) && !resumeData) return focusMissing($('#resume-box'), 'Please upload your Resume / CV (required).');
     if (els.ic_number && els.ic_number.value.trim()) {
-      const icDigits = els.ic_number.value.replace(/[\s-]/g, '');
-      if (!/^\d{12}$/.test(icDigits)) {
-        return focusMissing(els.ic_number, 'Malaysian IC number must be exactly 12 digits (numbers only, e.g. 990512-14-5678).');
-      }
-      const yy = Number(icDigits.slice(0, 2));
-      const mm = Number(icDigits.slice(2, 4));
-      const dd = Number(icDigits.slice(4, 6));
-      const pb = icDigits.slice(6, 8);
-      const curYY = new Date().getFullYear() % 100;
-      const yyyy = yy <= curYY ? 2000 + yy : 1900 + yy;
-      const dt = new Date(yyyy, mm - 1, dd);
-      if (mm < 1 || mm > 12 || dd < 1 || dt.getFullYear() !== yyyy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd || pb === '00') {
-        return focusMissing(els.ic_number, 'Please enter a valid Malaysian IC number (first 6 digits must be a valid YYMMDD birth date).');
+      const isPassport = els.id_type?.value === 'passport';
+      if (isPassport) {
+        const cleanPass = els.ic_number.value.replace(/\s+/g, '').toUpperCase();
+        if (!/^[A-Z0-9]{6,15}$/.test(cleanPass) || !/\d/.test(cleanPass)) {
+          return focusMissing(els.ic_number, 'Passport number must be 6–15 letters and numbers (e.g. A12345678).');
+        }
+      } else {
+        const icDigits = els.ic_number.value.replace(/[\s-]/g, '');
+        if (!/^\d{12}$/.test(icDigits)) {
+          return focusMissing(els.ic_number, 'Malaysian IC number must be exactly 12 digits (numbers only, e.g. 990512-14-5678).');
+        }
+        const yy = Number(icDigits.slice(0, 2));
+        const mm = Number(icDigits.slice(2, 4));
+        const dd = Number(icDigits.slice(4, 6));
+        const pb = icDigits.slice(6, 8);
+        const curYY = new Date().getFullYear() % 100;
+        const yyyy = yy <= curYY ? 2000 + yy : 1900 + yy;
+        const dt = new Date(yyyy, mm - 1, dd);
+        if (mm < 1 || mm > 12 || dd < 1 || dt.getFullYear() !== yyyy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd || pb === '00') {
+          return focusMissing(els.ic_number, 'Please enter a valid Malaysian IC number (first 6 digits must be a valid YYMMDD birth date).');
+        }
       }
     }
     if (els.bank_name && !els.bank_name.value) return focusMissing(els.bank_name, 'Please select your Bank.');
