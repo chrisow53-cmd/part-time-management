@@ -2155,6 +2155,10 @@ async function profile(view) {
         </div>
 
         <div class="field-row">
+          <label class="field"><span class="label">Malaysian IC / NRIC Number</span>
+            <input name="ic_number" inputmode="numeric" maxlength="14" value="${p.ic_number || ''}" placeholder="e.g. 990512-14-5678">
+            <span class="hint" id="ic-num-hint">12 digits · numbers only (YYMMDD-PB-###G). Auto-fills when you upload IC Front.</span>
+          </label>
           <label class="field"><span class="label">Height (cm)</span><input name="height_cm" type="number" min="100" max="230" value="${p.height_cm || ''}" placeholder="e.g. 170"></label>
         </div>
 
@@ -2284,7 +2288,8 @@ async function profile(view) {
             </select>
           </label>
           <label class="field"><span class="label" id="acct-label">Account number *</span>
-            <input name="bank_account_no" inputmode="numeric" autocomplete="off" maxlength="40" required placeholder="e.g. 1234567890" value="${p.bank_account_no || ''}">
+            <input name="bank_account_no" inputmode="numeric" autocomplete="off" maxlength="20" required placeholder="Numbers only (e.g. 1234567890)" value="${p.bank_account_no || ''}">
+            <span class="hint" id="acct-hint">Select your bank to see required digit length (numbers only).</span>
           </label>
         </div>
         <label class="field">
@@ -2298,6 +2303,34 @@ async function profile(view) {
     </form>`);
 
   const pf = $('#pf');
+
+  if (pf.elements.ic_number) {
+    pf.elements.ic_number.oninput = () => {
+      const digits = pf.elements.ic_number.value.replace(/\D/g, '').slice(0, 12);
+      let formatted = digits;
+      if (digits.length > 8) formatted = `${digits.slice(0, 6)}-${digits.slice(6, 8)}-${digits.slice(8)}`;
+      else if (digits.length > 6) formatted = `${digits.slice(0, 6)}-${digits.slice(6)}`;
+      pf.elements.ic_number.value = formatted;
+    };
+  }
+
+  const updateBankHint = () => {
+    const bName = pf.elements.bank_name?.value;
+    const hintEl = $('#acct-hint', pf);
+    if (!hintEl) return;
+    const rule = state.meta.bankDigitRules?.[bName];
+    hintEl.textContent = rule
+      ? `${bName}: ${rule.label} · numbers only (no letters)`
+      : 'Select your bank to see required digit length (numbers only).';
+  };
+  if (pf.elements.bank_name) pf.elements.bank_name.onchange = updateBankHint;
+  if (pf.elements.bank_account_no) {
+    pf.elements.bank_account_no.oninput = () => {
+      const clean = pf.elements.bank_account_no.value.replace(/\D/g, '').slice(0, 18);
+      if (pf.elements.bank_account_no.value !== clean) pf.elements.bank_account_no.value = clean;
+    };
+  }
+  updateBankHint();
 
   if (!state.user.name_locked && pf.elements.name) {
     pf.elements.name.oninput = () => {
@@ -2370,6 +2403,7 @@ async function profile(view) {
       if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
         out.birth_date = `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
       }
+      out.ic_number = `${nricMatch[1]}${nricMatch[2]}${nricMatch[3]}-${nricMatch[4]}-${nricMatch[5]}`;
       out.gender = lastDigit % 2 === 1 ? 'Male' : 'Female';
       nricLineIdx = lines.findIndex((l) => /\d{6}[-\s]?\d{2}[-\s]?\d{4}/.test(l));
     }
@@ -2430,6 +2464,11 @@ async function profile(view) {
         pf.elements.name.dispatchEvent(new Event('input'));
         flashField(pf.elements.name);
         updated.push(`Name (${parsed.name})`);
+      }
+      if (parsed.ic_number && pf.elements.ic_number) {
+        pf.elements.ic_number.value = parsed.ic_number;
+        flashField(pf.elements.ic_number);
+        updated.push(`IC (${parsed.ic_number})`);
       }
       if (parsed.birth_date && pf.elements.birth_date) {
         pf.elements.birth_date.value = parsed.birth_date;
@@ -2603,8 +2642,38 @@ async function profile(view) {
     if (!p.body_front && !bodyFrontData) return focusMissing($('#body-front-drop'), 'Please upload your Full-Body Photo (Front).');
     if (!p.body_back && !bodyBackData) return focusMissing($('#body-back-drop'), 'Please upload your Full-Body Photo (Back).');
     if ((!p.resume || removeResume) && !resumeData) return focusMissing($('#resume-box'), 'Please upload your Resume / CV (required).');
+    if (els.ic_number && els.ic_number.value.trim()) {
+      const icDigits = els.ic_number.value.replace(/[\s-]/g, '');
+      if (!/^\d{12}$/.test(icDigits)) {
+        return focusMissing(els.ic_number, 'Malaysian IC number must be exactly 12 digits (numbers only, e.g. 990512-14-5678).');
+      }
+      const yy = Number(icDigits.slice(0, 2));
+      const mm = Number(icDigits.slice(2, 4));
+      const dd = Number(icDigits.slice(4, 6));
+      const pb = icDigits.slice(6, 8);
+      const curYY = new Date().getFullYear() % 100;
+      const yyyy = yy <= curYY ? 2000 + yy : 1900 + yy;
+      const dt = new Date(yyyy, mm - 1, dd);
+      if (mm < 1 || mm > 12 || dd < 1 || dt.getFullYear() !== yyyy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd || pb === '00') {
+        return focusMissing(els.ic_number, 'Please enter a valid Malaysian IC number (first 6 digits must be a valid YYMMDD birth date).');
+      }
+    }
     if (els.bank_name && !els.bank_name.value) return focusMissing(els.bank_name, 'Please select your Bank.');
     if (els.bank_account_no && !els.bank_account_no.value.trim()) return focusMissing(els.bank_account_no, 'Please enter your Bank Account number.');
+    if (els.bank_account_no) {
+      const acctDigits = els.bank_account_no.value.replace(/[\s-]/g, '');
+      if (!/^\d+$/.test(acctDigits)) {
+        return focusMissing(els.bank_account_no, 'Bank account number must contain numbers only (no letters).');
+      }
+      const bName = els.bank_name?.value;
+      const rule = state.meta.bankDigitRules?.[bName];
+      if (rule?.lengths && !rule.lengths.includes(acctDigits.length)) {
+        return focusMissing(els.bank_account_no, `${bName} account numbers must be ${rule.label} (you entered ${acctDigits.length}).`);
+      }
+      if (rule?.min && (acctDigits.length < rule.min || acctDigits.length > rule.max)) {
+        return focusMissing(els.bank_account_no, `${bName} account numbers must be ${rule.label} (you entered ${acctDigits.length}).`);
+      }
+    }
 
     const pendingCertName = $('#new-cert-name')?.value?.trim();
     if (pendingCertName && !certsList.some((c) => c.name === pendingCertName)) {

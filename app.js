@@ -286,7 +286,7 @@ app.post('/api/auth/logout', route(async (req, res) => {
 
 async function buildMePayload(user) {
   const meta = { currency: CURRENCY, ranks: RANKS, checkinOpensMin: CHECKIN_OPENS_MIN, defaultTerms: DEFAULT_TERMS,
-    defaultDeductions: DEFAULT_DEDUCTIONS, payMethods: PAY_METHODS, banks: BANKS };
+    defaultDeductions: DEFAULT_DEDUCTIONS, payMethods: PAY_METHODS, banks: BANKS, bankDigitRules: BANK_DIGIT_RULES };
   if (!user) return { user: null, meta };
   const out = { user, meta };
   if (user.role === 'worker') {
@@ -398,6 +398,7 @@ app.put('/api/profile', need('worker'), route(async (req) => {
       phone: text(b.phone, 40) || current.phone,
       city: b.city !== undefined ? (text(b.city, 100) || current.city) : current.city,
       birth_date: b.birth_date !== undefined ? (text(b.birth_date, 10) || null) : current.birth_date,
+      ic_number: b.ic_number !== undefined ? validateMalaysianIC(b.ic_number) : (current.ic_number || null),
       gender: b.gender !== undefined ? (text(b.gender, 20) || null) : current.gender,
       height_cm: b.height_cm !== undefined ? (b.height_cm ? int(b.height_cm) || null : null) : current.height_cm,
       languages: b.languages !== undefined ? text(b.languages, 200) : current.languages,
@@ -416,6 +417,7 @@ app.put('/api/profile', need('worker'), route(async (req) => {
     p = {
       phone: text(b.phone, 40),
       birth_date: text(b.birth_date, 10) || null,
+      ic_number: validateMalaysianIC(b.ic_number),
       gender: text(b.gender, 20) || null,
       height_cm: b.height_cm ? int(b.height_cm) || null : null,
       city: text(b.city, 100),
@@ -507,12 +509,12 @@ app.put('/api/profile', need('worker'), route(async (req) => {
   }
 
   await db.run(`
-    INSERT INTO profiles (user_id, phone, birth_date, gender, height_cm, city, languages, experience, skills, about,
+    INSERT INTO profiles (user_id, phone, birth_date, ic_number, gender, height_cm, city, languages, experience, skills, about,
                           avatar, ic_front, ic_back, body_front, body_back, past_photos, gear_certs, certificates,
                           resume, resume_name, pay_method, bank_name, bank_account_name, bank_account_no, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (user_id) DO UPDATE SET
-      phone = excluded.phone, birth_date = excluded.birth_date, gender = excluded.gender,
+      phone = excluded.phone, birth_date = excluded.birth_date, ic_number = excluded.ic_number, gender = excluded.gender,
       height_cm = excluded.height_cm, city = excluded.city, languages = excluded.languages,
       experience = excluded.experience, skills = excluded.skills, about = excluded.about,
       avatar = excluded.avatar, ic_front = excluded.ic_front, ic_back = excluded.ic_back,
@@ -522,7 +524,7 @@ app.put('/api/profile', need('worker'), route(async (req) => {
       pay_method = excluded.pay_method, bank_name = excluded.bank_name,
       bank_account_name = excluded.bank_account_name, bank_account_no = excluded.bank_account_no,
       updated_at = excluded.updated_at`,
-    req.user.id, p.phone, p.birth_date, p.gender, p.height_cm, p.city, p.languages, p.experience, p.skills,
+    req.user.id, p.phone, p.birth_date, p.ic_number, p.gender, p.height_cm, p.city, p.languages, p.experience, p.skills,
     p.about, p.avatar, p.ic_front, p.ic_back, p.body_front, p.body_back, p.past_photos, p.gear_certs, p.certificates,
     p.resume, p.resume_name, p.pay_method, p.bank_name, p.bank_account_name, p.bank_account_no, nowIso());
 
@@ -535,7 +537,51 @@ const PAY_METHODS = ['Bank transfer'];
 const BANKS = ['Maybank', 'CIMB Bank', 'Public Bank', 'RHB Bank', 'Hong Leong Bank', 'AmBank', 'Bank Islam',
   'Bank Rakyat', 'BSN', 'Alliance Bank', 'Affin Bank', 'OCBC Bank', 'UOB', 'HSBC', 'Standard Chartered',
   'Agrobank', 'Bank Muamalat', 'GXBank', 'Other'];
+const BANK_DIGIT_RULES = {
+  Maybank: { lengths: [12], label: '12 digits' },
+  'CIMB Bank': { lengths: [10, 14], label: '10 or 14 digits' },
+  'Public Bank': { lengths: [10], label: '10 digits' },
+  'RHB Bank': { lengths: [14], label: '14 digits' },
+  'Hong Leong Bank': { lengths: [11], label: '11 digits' },
+  AmBank: { lengths: [13], label: '13 digits' },
+  'Bank Islam': { lengths: [14], label: '14 digits' },
+  'Bank Rakyat': { lengths: [12], label: '12 digits' },
+  BSN: { lengths: [16], label: '16 digits' },
+  'Alliance Bank': { lengths: [15], label: '15 digits' },
+  'Affin Bank': { lengths: [12], label: '12 digits' },
+  'OCBC Bank': { lengths: [10, 12], label: '10 or 12 digits' },
+  UOB: { min: 9, max: 12, label: '9–12 digits' },
+  HSBC: { lengths: [12], label: '12 digits' },
+  'Standard Chartered': { lengths: [10, 12], label: '10 or 12 digits' },
+  Agrobank: { lengths: [16], label: '16 digits' },
+  'Bank Muamalat': { lengths: [14], label: '14 digits' },
+  GXBank: { min: 10, max: 16, label: '10–16 digits' },
+  Other: { min: 8, max: 18, label: '8–18 digits' },
+};
 const PAY_FIELDS = ['pay_method', 'bank_name', 'bank_account_name', 'bank_account_no'];
+
+function validateMalaysianIC(raw) {
+  const s = text(raw, 20);
+  if (!s) return null;
+  const digits = s.replace(/[\s-]/g, '');
+  if (!/^\d{12}$/.test(digits)) {
+    fail(400, 'Malaysian IC number must be exactly 12 digits (numbers only, e.g. 990512-14-5678).');
+  }
+  const yy = Number(digits.slice(0, 2));
+  const mm = Number(digits.slice(2, 4));
+  const dd = Number(digits.slice(4, 6));
+  const pb = digits.slice(6, 8);
+  const curYY = new Date().getFullYear() % 100;
+  const yyyy = yy <= curYY ? 2000 + yy : 1900 + yy;
+  const dt = new Date(yyyy, mm - 1, dd);
+  if (mm < 1 || mm > 12 || dd < 1 || dt.getFullYear() !== yyyy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) {
+    fail(400, 'Invalid birth date in Malaysian IC number (first 6 digits must be YYMMDD).');
+  }
+  if (pb === '00') {
+    fail(400, 'Invalid state/birthplace code in Malaysian IC number.');
+  }
+  return `${digits.slice(0, 6)}-${pb}-${digits.slice(8)}`;
+}
 
 /**
  * Strict payment details:
@@ -545,21 +591,30 @@ const PAY_FIELDS = ['pay_method', 'bank_name', 'bank_account_name', 'bank_accoun
 function readPayDetails(b, user) {
   const userName = (user && user.name ? user.name.trim() : null) || null;
   const bankName = text(b.bank_name || b.bank, 60) || null;
-  const acctNo = text(b.bank_account_no || b.accountNumber, 40).replace(/\s+/g, ' ') || null;
+  const rawAcct = text(b.bank_account_no || b.accountNumber, 40);
+  const acctDigits = rawAcct.replace(/[\s-]/g, '') || null;
 
-  if (!bankName && !acctNo) {
+  if (!bankName && !acctDigits) {
     return { pay_method: null, bank_name: null, bank_account_name: null, bank_account_no: null };
   }
 
   if (!bankName) fail(400, 'Choose your bank.');
-  if (!acctNo) fail(400, 'Enter your bank account number.');
-  if (!/^[0-9 +\-]{6,40}$/.test(acctNo)) fail(400, 'Account numbers can only contain digits, spaces, + and -.');
+  if (!acctDigits) fail(400, 'Enter your bank account number.');
+  if (!/^\d+$/.test(acctDigits)) fail(400, 'Bank account number must contain numbers only (no letters or symbols).');
+
+  const rule = BANK_DIGIT_RULES[bankName] || BANK_DIGIT_RULES.Other;
+  if (rule.lengths && !rule.lengths.includes(acctDigits.length)) {
+    fail(400, `${bankName} account numbers must be ${rule.label} (you entered ${acctDigits.length}).`);
+  }
+  if (rule.min && (acctDigits.length < rule.min || acctDigits.length > rule.max)) {
+    fail(400, `${bankName} account numbers must be ${rule.label} (you entered ${acctDigits.length}).`);
+  }
 
   return {
     pay_method: 'Bank transfer',
     bank_name: bankName,
     bank_account_name: userName || 'Registered User',
-    bank_account_no: acctNo,
+    bank_account_no: acctDigits,
   };
 }
 
