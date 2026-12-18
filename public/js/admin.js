@@ -449,37 +449,47 @@ async function eventForm(view, id) {
       <section class="card form-section">
         <h2>Shift Execution: Rundown, Checklists &amp; Quantities</h2>
         <div class="field">
-          <span class="label">Chronological Event Rundown</span>
-          <span class="hint" style="margin-top:-2px;">Call, start &amp; end times sync automatically with your shift schedule. Add breaks or milestones in between.</span>
-          <div id="rundown-builder-list" class="rundown-timeline-editor"></div>
-          <div class="tag-pick" id="rundown-presets" style="margin-top:6px;">
-            <button type="button" class="btn btn-primary btn-sm" id="rundown-add">+ Add block</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Lunch / Break Rotation|30 min staggered break">+ Lunch / Break</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Peak Crowd / Main Activation|All crew at assigned posts">+ Peak Activation</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Mid-Shift Check &amp; Stock Refill|Update live quantity tally">+ Mid-Shift Check</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="rundown-reset-sync" hidden>↻ Restore Start &amp; End</button>
+          <label class="field field-inline" style="margin:0;">
+            <input type="checkbox" id="toggle-rundown">
+            <span><strong>Include Chronological Event Rundown</strong> <small class="muted">(optional)</small></span>
+          </label>
+          <div id="rundown-section-body" hidden style="margin-top:8px;">
+            <span class="hint" style="display:block;margin-bottom:4px;">Call, start &amp; end times sync automatically with your shift schedule. Add breaks or milestones in between.</span>
+            <div id="rundown-builder-list" class="rundown-timeline-editor"></div>
+            <div class="tag-pick" id="rundown-presets" style="margin-top:6px;">
+              <button type="button" class="btn btn-primary btn-sm" id="rundown-add">+ Add block</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Lunch / Break Rotation|30 min staggered break">+ Lunch / Break</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Peak Crowd / Main Activation|All crew at assigned posts">+ Peak Activation</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-rundown-preset="Mid-Shift Check &amp; Stock Refill|Update live quantity tally">+ Mid-Shift Check</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="rundown-reset-sync" hidden>↻ Restore Start &amp; End</button>
+            </div>
           </div>
         </div>
 
         <div class="field">
-          <span class="label">Tap-to-Complete Shift Checklists</span>
-          <span class="hint" style="margin-top:-2px;">Crew tap these SOP tasks off during their shift.</span>
-          <div class="tag-pick" id="checklist-presets" style="margin-top:4px;">
-            ${[
-              'Arrive in designated head-to-toe attire',
-              'Report to PIC for briefing',
-              'Station / booth setup ready',
-              'Clean up area & handover to PIC',
-              'Return uniform / event props',
-            ].map((cPreset) => html`
-              <button type="button" class="btn btn-ghost btn-sm" data-checklist-preset="${cPreset}">+ ${cPreset}</button>
-            `)}
+          <label class="field field-inline" style="margin:0;">
+            <input type="checkbox" id="toggle-checklists">
+            <span><strong>Include Tap-to-Complete Shift Checklists</strong> <small class="muted">(optional)</small></span>
+          </label>
+          <div id="checklists-section-body" hidden style="margin-top:8px;">
+            <span class="hint" style="display:block;margin-bottom:4px;">Crew tap these SOP tasks off during their shift.</span>
+            <div class="tag-pick" id="checklist-presets" style="margin-top:4px;">
+              ${[
+                'Arrive in designated head-to-toe attire',
+                'Report to PIC for briefing',
+                'Station / booth setup ready',
+                'Clean up area & handover to PIC',
+                'Return uniform / event props',
+              ].map((cPreset) => html`
+                <button type="button" class="btn btn-ghost btn-sm" data-checklist-preset="${cPreset}">+ ${cPreset}</button>
+              `)}
+            </div>
+            <div class="add-row" style="margin-top:4px;">
+              <input id="checklist-add-input" placeholder="Add a checklist task (e.g. Bring IC / staff pass)" maxlength="140">
+              <button type="button" class="btn btn-ghost btn-sm" id="checklist-add-btn">+ Add</button>
+            </div>
+            <div id="checklist-builder-list" class="checklist-builder-list"></div>
           </div>
-          <div class="add-row" style="margin-top:4px;">
-            <input id="checklist-add-input" placeholder="Add a checklist task (e.g. Bring IC / staff pass)" maxlength="140">
-            <button type="button" class="btn btn-ghost btn-sm" id="checklist-add-btn">+ Add</button>
-          </div>
-          <div id="checklist-builder-list" class="checklist-builder-list"></div>
         </div>
 
         <div class="field">
@@ -917,6 +927,7 @@ async function eventForm(view, id) {
     return { startHHMM, endHHMM, callHHMM, callMin };
   };
 
+  let hasSavedRundown = false;
   let rundownItems = (() => {
     const win = getShiftWindow();
     let parsed = [];
@@ -931,6 +942,7 @@ async function eventForm(view, id) {
       }
     } catch {}
     if (Array.isArray(parsed) && parsed.length) {
+      hasSavedRundown = true;
       return parsed.map((r) => {
         const t = String(r.title || '').toLowerCase();
         let kind = r.kind || null;
@@ -950,6 +962,17 @@ async function eventForm(view, id) {
     defaults.push({ time: win.endHHMM, title: 'Shift Ends', note: 'Final tally & checkout', kind: 'end' });
     return defaults;
   })();
+
+  const rundownToggle = $('#toggle-rundown', form);
+  const rundownBody = $('#rundown-section-body', form);
+  if (rundownToggle && rundownBody) {
+    rundownToggle.checked = hasSavedRundown;
+    rundownBody.hidden = !hasSavedRundown;
+    rundownToggle.onchange = () => {
+      rundownBody.hidden = !rundownToggle.checked;
+      if (rundownToggle.checked) syncRundownAnchors();
+    };
+  }
 
   const sortRundown = () => {
     const win = getShiftWindow();
@@ -1015,7 +1038,7 @@ async function eventForm(view, id) {
                   </select>`}
               <button type="button" class="btn btn-ghost btn-sm rundown-del-btn" data-r-del="${idx}" title="Remove block" aria-label="Remove block">×</button>
             </div>
-            <input class="rundown-title-input" data-r-title="${idx}" value="${item.title}" maxlength="80" placeholder="Title (e.g. Lunch Rotation)" required>
+            <input class="rundown-title-input" data-r-title="${idx}" value="${item.title}" maxlength="80" placeholder="Title (e.g. Lunch Rotation)">
             <input class="rundown-note-input" data-r-note="${idx}" value="${item.note || ''}" maxlength="140" placeholder="Optional note (e.g. 30 min break)">
           </div>
         </div>`;
@@ -1071,10 +1094,32 @@ async function eventForm(view, id) {
     for (const del of $$('[data-cl-del]', box)) {
       del.onclick = () => {
         checklistItems.splice(Number(del.dataset.clDel), 1);
-        renderChecklistBuilder();
+        const checklistsToggle = $('#toggle-checklists', form);
+  const checklistsBody = $('#checklists-section-body', form);
+  if (checklistsToggle && checklistsBody) {
+    const hasSavedCl = checklistItems.length > 0;
+    checklistsToggle.checked = hasSavedCl;
+    checklistsBody.hidden = !hasSavedCl;
+    checklistsToggle.onchange = () => {
+      checklistsBody.hidden = !checklistsToggle.checked;
+      if (checklistsToggle.checked) renderChecklistBuilder();
+    };
+  }
+  renderChecklistBuilder();
       };
     }
   };
+  const checklistsToggle = $('#toggle-checklists', form);
+  const checklistsBody = $('#checklists-section-body', form);
+  if (checklistsToggle && checklistsBody) {
+    const hasSavedCl = checklistItems.length > 0;
+    checklistsToggle.checked = hasSavedCl;
+    checklistsBody.hidden = !hasSavedCl;
+    checklistsToggle.onchange = () => {
+      checklistsBody.hidden = !checklistsToggle.checked;
+      if (checklistsToggle.checked) renderChecklistBuilder();
+    };
+  }
   renderChecklistBuilder();
 
   const addChecklistItem = (val) => {
@@ -1084,7 +1129,18 @@ async function eventForm(view, id) {
       return toast(`"${clean}" is already in the checklist.`);
     }
     checklistItems.push(clean);
-    renderChecklistBuilder();
+    const checklistsToggle = $('#toggle-checklists', form);
+  const checklistsBody = $('#checklists-section-body', form);
+  if (checklistsToggle && checklistsBody) {
+    const hasSavedCl = checklistItems.length > 0;
+    checklistsToggle.checked = hasSavedCl;
+    checklistsBody.hidden = !hasSavedCl;
+    checklistsToggle.onchange = () => {
+      checklistsBody.hidden = !checklistsToggle.checked;
+      if (checklistsToggle.checked) renderChecklistBuilder();
+    };
+  }
+  renderChecklistBuilder();
   };
 
   for (const pb of $$('[data-checklist-preset]', form)) {
@@ -1266,14 +1322,20 @@ async function eventForm(view, id) {
     f.languages = [...fd.getAll('language'), ...splitTags(f.languages_other)];
     if (!coords) return toast('Drop a pin on the map for the check-in location.', 'error');
 
-    // Chronological rundown list from builder
+    // Chronological rundown list from builder (only when ticked)
     sortRundown();
-    const rundownList = rundownItems
-      .map((r) => ({ time: r.time || '09:00', title: String(r.title || '').trim(), note: String(r.note || '').trim() }))
-      .filter((r) => r.title);
+    const rundownEnabled = $('#toggle-rundown', form)?.checked;
+    const rundownList = rundownEnabled
+      ? rundownItems
+        .map((r) => ({ time: r.time || '09:00', title: String(r.title || '').trim(), note: String(r.note || '').trim() }))
+        .filter((r) => r.title)
+      : [];
 
-    // Interactive checklists list
-    const checklistsList = checklistItems.map((s) => String(s || '').trim()).filter(Boolean);
+    // Interactive checklists list (only when ticked)
+    const checklistsEnabled = $('#toggle-checklists', form)?.checked;
+    const checklistsList = checklistsEnabled
+      ? checklistItems.map((s) => String(s || '').trim()).filter(Boolean)
+      : [];
 
     // Quantity targets list
     const qtyList = qtyTargetsList.map((q) => ({ name: q.name, ...(q.target ? { target: q.target } : {}) }));
