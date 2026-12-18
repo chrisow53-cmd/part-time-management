@@ -3027,80 +3027,81 @@ function profileBody({ user, profile: p, stats, summary = {}, history = [], rank
       const score10 = h.score_10 != null ? Number(h.score_10) : (h.stars ? h.stars * 2 : null);
       let strTags = [];
       try { strTags = Array.isArray(h.strengths) ? h.strengths : JSON.parse(h.strengths || '[]'); } catch { strTags = []; }
+      const aggQty = {};
+      for (const q of (h.quantities || [])) {
+        aggQty[q.item_name] = (aggQty[q.item_name] || 0) + (Number(q.count) || 0);
+      }
+      const qtyEntries = Object.entries(aggQty);
       return html`
-        <div class="work-hist-card">
-          <div class="work-hist-head">
-            <div>
-              <div class="row" style="gap:6px;align-items:center;margin-bottom:4px;">
+        <div class="work-hist-card" style="padding:12px 14px;">
+          <div class="work-hist-head" style="margin-bottom:8px;">
+            <div style="min-width:0;">
+              <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;">
+                <b style="font-size:1rem;">${h.title}</b>
                 <span class="job-badge-category">${h.category || 'Event'}</span>
                 ${(h.batches || 1) > 1 ? html`<span class="job-badge-batch">${h.batch_label || `Batch ${h.batch_number || 1}`}</span>` : ''}
                 ${h.chosen_roles ? html`<span class="tag">${h.chosen_roles}</span>` : ''}
               </div>
-              <b style="font-size:1.02rem;">${h.title}</b>
-              <div class="small muted">${fmtRange(h.start_at, h.end_at)} · ${h.location_name}</div>
+              <div class="small muted" style="margin-top:2px;">${fmtRange(h.start_at, h.end_at)} · ${h.location_name}</div>
             </div>
-            <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+            <div class="row" style="gap:6px;align-items:center;flex-shrink:0;">
               ${statusChip(h.status)}
               ${h.on_time === true ? html`<span class="chip chip-approved">On Time</span>`
-                : h.on_time === false ? html`<span class="chip chip-rejected">Late ${h.late_min} min</span>`
+                : h.on_time === false ? html`<span class="chip chip-rejected">Late ${h.late_min}m</span>`
                 : ''}
             </div>
           </div>
 
           ${h.status === 'approved' ? html`
-            <div class="work-hist-metrics">
+            <div class="work-hist-metrics" style="padding:8px 10px;gap:8px;">
               <div class="work-hist-metric">
                 <small class="muted">Check-In</small>
                 <b>${h.checkin_at ? fmtTime(h.checkin_at) : '—'}</b>
-                ${h.checkin_photo ? html`<button type="button" class="link-btn small" data-img-preview="${h.checkin_photo}" data-img-title="Check-In - ${h.title}">View photo</button>` : ''}
+                ${h.checkin_photo ? html`<button type="button" class="link-btn small" data-img-preview="${h.checkin_photo}" data-img-title="Check-In - ${h.title}">Photo</button>` : ''}
               </div>
               <div class="work-hist-metric">
                 <small class="muted">Check-Out</small>
                 <b>${h.checkout_at ? fmtTime(h.checkout_at) : '—'}</b>
-                ${h.checkout_photo ? html`<button type="button" class="link-btn small" data-img-preview="${h.checkout_photo}" data-img-title="Check-Out - ${h.title}">View photo</button>` : ''}
+                ${h.checkout_photo ? html`<button type="button" class="link-btn small" data-img-preview="${h.checkout_photo}" data-img-title="Check-Out - ${h.title}">Photo</button>` : ''}
               </div>
               <div class="work-hist-metric">
                 <small class="muted">Briefing</small>
-                <b>${h.briefing_checked_in_at ? `Joined (${fmtTime(h.briefing_checked_in_at)})` : 'Not joined'}</b>
+                <b>${h.briefing_checked_in_at ? fmtTime(h.briefing_checked_in_at) : 'No'}</b>
               </div>
               <div class="work-hist-metric">
-                <small class="muted">Progress</small>
-                <b>${h.tasks_total ? `${h.tasks_done}/${h.tasks_total} tasks` : 'No tasks'}${h.checklist_total ? ` · ${h.checklist_done}/${h.checklist_total} checklist` : ''}</b>
+                <small class="muted">Tasks</small>
+                <b>${h.tasks_total ? `${h.tasks_done}/${h.tasks_total}` : '—'}${h.checklist_total ? ` · ${h.checklist_done}/${h.checklist_total} chk` : ''}</b>
               </div>
             </div>
 
-            ${h.tasks && h.tasks.length ? html`
-              <div class="work-hist-tasks">
-                ${h.tasks.map((t) => html`
+            ${(h.tasks?.length || qtyEntries.length) ? html`
+              <div class="work-hist-tasks" style="margin-top:6px;">
+                ${(h.tasks || []).map((t) => html`
                   <span class="chip ${t.done ? 'chip-approved' : 'chip-rejected'}">
                     ${t.done ? '✓' : '✗'} ${t.title}${t.submitted_at ? ` (${fmtTime(t.submitted_at)})` : ''}
                     ${t.photo ? html` <button type="button" class="link-btn small" style="margin-left:4px;" data-img-preview="${t.photo}" data-img-title="${t.title} - ${user.name}">Photo</button>` : ''}
                   </span>`)}
+                ${qtyEntries.map(([name, total]) => html`<span class="quantity-tally-chip"><span>${name}:</span><b>${total}</b></span>`)}
               </div>` : ''}
 
-            ${h.quantities && h.quantities.length ? html`
-              <div class="work-hist-tasks">
-                ${h.quantities.map((q) => html`<span class="quantity-tally-chip"><span>${q.item_name}:</span><b>${q.count}</b></span>`)}
-              </div>` : ''}
+            ${h.early_checkout_reason ? html`<div class="small warn" style="margin-top:6px;">Early checkout: “${h.early_checkout_reason}”</div>` : ''}
 
-            ${h.early_checkout_reason ? html`<div class="small warn" style="margin-top:6px;">Early checkout reason: “${h.early_checkout_reason}”</div>` : ''}
-
-            <div class="work-hist-foot">
-              <div>
+            <div class="work-hist-foot" style="margin-top:8px;padding-top:8px;align-items:center;">
+              <div style="min-width:0;">
                 ${score10 != null ? html`
                   <span class="rating-10-badge">★ ${score10.toFixed(1)}/10</span>
                   ${strTags.map((t) => html` <span class="tag tag-hit">★ ${t}</span>`)}
-                  ${h.internal_positive_notes ? html`<div class="small" style="margin-top:4px;color:var(--ok);">+ ${h.internal_positive_notes}</div>` : ''}
+                  ${h.internal_positive_notes ? html`<div class="small" style="margin-top:3px;color:var(--ok);">+ ${h.internal_positive_notes}</div>` : ''}
                   ${h.internal_negative_notes ? html`<div class="small warn" style="margin-top:2px;">− ${h.internal_negative_notes}</div>` : ''}
                   ${h.comment ? html`<div class="small muted" style="margin-top:2px;">“${h.comment}”</div>` : ''}
                 ` : html`<span class="small muted">Not rated yet</span>`}
               </div>
-              <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
-                <b>${money(h.final_pay)}</b>
-                <div class="small muted">
+              <div class="row" style="gap:8px;align-items:center;flex-shrink:0;">
+                <span class="small muted">
+                  ${h.deduction > 0 ? html`<span class="warn">−${money(h.deduction)}</span> · ` : ''}
                   ${h.paid_at ? html`<span class="chip chip-approved">Paid ${fmtDate(h.paid_at)}</span>` : 'Unpaid'}
-                  ${h.deduction > 0 ? html` · <span class="warn">−${money(h.deduction)}</span>` : ''}
-                </div>
+                </span>
+                <b>${money(h.final_pay)}</b>
                 ${h.paid_at
                   ? html`<button type="button" class="link-btn small" data-hist-undo-paid="${h.id}">Undo</button>`
                   : html`<button type="button" class="btn btn-primary btn-sm" data-hist-paid="${h.id}">Mark Paid</button>`}
