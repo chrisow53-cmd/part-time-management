@@ -2304,8 +2304,8 @@ async function profile(view) {
           <textarea name="about" rows="3" placeholder="A few lines about yourself">${p.about || ''}</textarea></label>
         <div class="field"><span class="label">Resume / CV *</span>
           <div class="resume-box" id="resume-box"></div>
-          <input type="file" id="cv-in" accept=".pdf,.doc,.docx,image/*" hidden>
-          <span class="hint">Required: PDF, Word or photo, up to 3 MB.</span></div>
+          <input type="file" id="cv-in" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+          <span class="hint">Required: PDF, DOC, or DOCX only, up to 3 MB.</span></div>
       </section>
 
       <section class="card form-section pay-section" id="pay">
@@ -2674,10 +2674,16 @@ async function profile(view) {
   $('#cv-in').onchange = async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
-    const allowed = /\.(pdf|docx?|jpe?g|png|webp)$/i.test(f.name) || f.type.startsWith('image/') || f.type === 'application/pdf';
-    if (!allowed) return toast('Please upload a PDF, Word (.doc/.docx), or image file.', 'error');
-    if (!f.type.startsWith("image/") && f.size > 3 * 1024 * 1024) return toast("That file is over 3 MB. Try saving it as a smaller PDF or photo.", "error");
-    resumeData = { name: f.name, dataUrl: f.type.startsWith('image/') ? await compressImage(f, 2000, 0.85) : await fileToDataUrl(f) };
+    const allowed = /\.(pdf|docx?)$/i.test(f.name) || ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(f.type);
+    if (!allowed) {
+      ev.target.value = '';
+      return toast('Resume must be a PDF, DOC, or DOCX file (images are not accepted).', 'error');
+    }
+    if (f.size > 3 * 1024 * 1024) {
+      ev.target.value = '';
+      return toast('That file is over 3 MB. Try saving it as a smaller PDF or Word document.', 'error');
+    }
+    resumeData = { name: f.name, dataUrl: await fileToDataUrl(f) };
     removeResume = false;
     state.hasUnsavedProfile = true;
     bindResume();

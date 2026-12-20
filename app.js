@@ -107,7 +107,7 @@ const MIME_EXT = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
 };
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const RESUME_TYPES = [...IMAGE_TYPES, 'application/pdf', 'application/msword',
+const RESUME_TYPES = ['application/pdf', 'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
 
 /** Save a base64 data URL and return its /files/ path. */
