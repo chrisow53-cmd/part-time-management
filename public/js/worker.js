@@ -82,11 +82,11 @@ async function jobs(view, prefetched) {
                   </div>`;
               })}
             </div>` : html`<span class="meta-datetime">${raw(icons.clock)} ${fmtRange(e.start_at, e.end_at)}</span>`}
-          <span class="call-time-badge">${raw(icons.clock)} Call Time: ${fmtTime(callTime)} (${callMin} mins prior · unpaid)</span>
-          <span class="unpaid-notice">Call time is required for briefing and attendance; call time is unpaid.</span>
+          <span class="call-time-badge">${raw(icons.clock)} Arrive Early: ${fmtTime(callTime)} (${callMin} mins prior · unpaid)</span>
+          <span class="unpaid-notice">Required for briefing &amp; attendance check (unpaid).</span>
           <span>${raw(icons.pin)} ${e.location_name}</span>
           <span>${raw(icons.cash)} Expected Payout: <b>${money(expectedPay(e))}</b>&nbsp;for the shift</span>
-          <span class="unpaid-notice">Expected payout is non-prorated. Deductions are strictly applied for rule violations.</span>
+          <span class="unpaid-notice">Fixed shift pay — complete the full shift for full pay; rule violations may be deducted.</span>
           ${e.outfit_head_to_toe || e.dress_code ? html`<span>${raw(icons.shirt)} ${e.outfit_head_to_toe || e.dress_code}</span>` : ''}
         </div>
         ${e.skills || e.languages ? html`<div class="card-tags">${tagChips(e.skills)}${tagChips(e.languages, state.profile?.languages)}</div>` : ''}
@@ -1489,10 +1489,29 @@ function quantityReportModal(s, reload) {
         <button type="button" class="btn btn-ghost" id="qty-close">Cancel</button>
         <button type="submit" class="btn btn-primary" id="qty-submit-btn">+ Add 10</button>
       </div>
+      ${(s.quantity_logs || []).length ? html`
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line);">
+          <span class="small muted" style="display:block;margin-bottom:6px;">Recent entries (tap Undo if you made a typo):</span>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${(s.quantity_logs || []).slice(0, 3).map((l) => html`
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:.84rem;">
+                <span><b>+${l.count}</b> ${l.item_name} <small class="muted">(${fmtTime(l.created_at)})</small></span>
+                <button type="button" class="btn btn-ghost btn-sm" data-undo-qty="${l.id}">Undo</button>
+              </div>`)}
+          </div>
+        </div>` : ''}
     </form>
   `);
 
   $('#qty-close', m.el).onclick = () => m.close();
+  for (const ub of $$('[data-undo-qty]', m.el)) {
+    ub.onclick = () => busy(ub, async () => {
+      await api(`/api/applications/${s.id}/quantities/${ub.dataset.undoQty}`, { method: 'DELETE' });
+      m.close();
+      toast('Entry removed.');
+      reload();
+    });
+  }
   const selIn = $('select[name=item_name]', m.el);
   const countIn = $('input[name=count]', m.el);
   const previewBox = $('#qty-preview-box', m.el);
@@ -1811,7 +1830,7 @@ function proofFlow(s, kind, onDone, earlyReason) {
     </div>
 
     <!-- Camera / Guided Selfie Frame -->
-    <div id="camera-section" style="${isIn && !inWindow ? 'opacity: 0.5; pointer-events: none;' : ''}">
+    <div id="camera-section" style="${isIn ? 'opacity: 0.55;' : ''}" ${isIn ? `data-lock-reason="${!inWindow ? 'Check-in is not open yet.' : 'Waiting for GPS location inside the venue.'}"` : ''}>
       <div class="selfie-frame-wrap" id="selfie-frame-wrap">
         <label id="photo-drop" style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;">
           <input type="file" accept="image/*" capture="user" id="photo-in" hidden>
@@ -1903,19 +1922,19 @@ function proofFlow(s, kind, onDone, earlyReason) {
     if (isIn) {
       if (!inWindow) {
         statusEl.className = 'live-gps-status locked';
-        statusText.innerHTML = `<b>Time Locked:</b> Check-in opens ${relTime(new Date(opens).toISOString())}.`;
-        cameraSec.style.opacity = '0.5';
-        cameraSec.style.pointerEvents = 'none';
+        statusText.innerHTML = `<b>Step 1 of 2 (Time):</b> Check-in opens ${relTime(new Date(opens).toISOString())}.`;
+        cameraSec.style.opacity = '0.55';
+        cameraSec.dataset.lockReason = `Check-in opens ${relTime(new Date(opens).toISOString())}.`;
       } else if (!inside) {
         statusEl.className = 'live-gps-status locked';
-        statusText.innerHTML = `<b>GPS Locked:</b> You are <b>${fmtDistance(distance)}</b> away. Enter the ${s.radius_m}m zone around ${s.location_name} to unlock camera.`;
-        cameraSec.style.opacity = '0.5';
-        cameraSec.style.pointerEvents = 'none';
+        statusText.innerHTML = `<b>Step 1 of 2 (GPS):</b> You are <b>${fmtDistance(distance)}</b> away. Move within ${s.radius_m}m of ${s.location_name} to unlock Step 2.`;
+        cameraSec.style.opacity = '0.55';
+        cameraSec.dataset.lockReason = `Move closer to ${s.location_name} (you are ${fmtDistance(distance)} away, need within ${s.radius_m}m).`;
       } else {
         statusEl.className = 'live-gps-status unlocked';
-        statusText.innerHTML = `<b>✓ Inside Venue Perimeter:</b> ${fmtDistance(distance)} from site (±${Math.round(p.accuracy)}m). Camera unlocked!`;
+        statusText.innerHTML = `<b>✓ Step 1 Done (Inside Venue):</b> ${fmtDistance(distance)} from site. <b>Step 2:</b> Take your selfie below!`;
         cameraSec.style.opacity = '1';
-        cameraSec.style.pointerEvents = 'auto';
+        delete cameraSec.dataset.lockReason;
       }
     } else {
       statusEl.className = `live-gps-status ${inside ? 'unlocked' : 'locked'}`;
@@ -1923,7 +1942,7 @@ function proofFlow(s, kind, onDone, earlyReason) {
         ? `<b>✓ At Venue:</b> ${fmtDistance(distance)} from site (±${Math.round(p.accuracy)}m).`
         : `<b>Notice:</b> You are ${fmtDistance(distance)} away from site. Checkout will record off-site position.`;
       cameraSec.style.opacity = '1';
-      cameraSec.style.pointerEvents = 'auto';
+      delete cameraSec.dataset.lockReason;
     }
 
     checkReady();
@@ -1931,6 +1950,15 @@ function proofFlow(s, kind, onDone, earlyReason) {
 
   const bindSelfieInput = () => {
     const photoIn = $('#photo-in', m.el);
+    const photoDrop = $('#photo-drop', m.el);
+    if (photoDrop) {
+      photoDrop.onclick = (ev) => {
+        if (cameraSec.dataset.lockReason) {
+          ev.preventDefault();
+          toast(cameraSec.dataset.lockReason, 'error');
+        }
+      };
+    }
     if (!photoIn) return;
     photoIn.onchange = async (ev) => {
       const file = ev.target.files[0];
@@ -2309,6 +2337,9 @@ async function profile(view) {
     </form>`);
 
   const pf = $('#pf');
+  state.hasUnsavedProfile = false;
+  pf.addEventListener('input', () => { state.hasUnsavedProfile = true; });
+  pf.addEventListener('change', () => { state.hasUnsavedProfile = true; });
 
   const syncIdTypeUi = () => {
     const isPassport = pf.elements.id_type?.value === 'passport';
@@ -2643,9 +2674,12 @@ async function profile(view) {
   $('#cv-in').onchange = async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
-    if (!f.type.startsWith("image/") && f.size > 3 * 1024 * 1024) return toast("That file is over 3 MB. Try saving it as a smaller PDF.", "error");
+    const allowed = /\.(pdf|docx?|jpe?g|png|webp)$/i.test(f.name) || f.type.startsWith('image/') || f.type === 'application/pdf';
+    if (!allowed) return toast('Please upload a PDF, Word (.doc/.docx), or image file.', 'error');
+    if (!f.type.startsWith("image/") && f.size > 3 * 1024 * 1024) return toast("That file is over 3 MB. Try saving it as a smaller PDF or photo.", "error");
     resumeData = { name: f.name, dataUrl: f.type.startsWith('image/') ? await compressImage(f, 2000, 0.85) : await fileToDataUrl(f) };
     removeResume = false;
+    state.hasUnsavedProfile = true;
     bindResume();
   };
 
@@ -2670,7 +2704,7 @@ async function profile(view) {
     toast(msg, 'error');
   };
 
-  $('#pf').onsubmit = (ev) => {
+  $('#pf').onsubmit = async (ev) => {
     ev.preventDefault();
     const els = ev.target.elements;
     if (!p.avatar && !avatarData) return focusMissing($('#av-drop'), 'Please upload your Profile Photo.');
@@ -2761,8 +2795,18 @@ async function profile(view) {
     if (resumeData) body.resume = resumeData;
     if (removeResume) body.removeResume = true;
 
+    if (body.name && !state.user.name_locked && body.name.trim() !== state.user.name.trim()) {
+      const okName = await confirmDialog({
+        title: 'Confirm your IC / Bank Name',
+        body: `Lock your full name as "${body.name.trim()}"? It must match your IC/Passport and bank account — it cannot be edited later.`,
+        okLabel: 'Yes, Lock Name',
+      });
+      if (!okName) return;
+    }
+
     busy(ev.submitter, async () => {
       await api('/api/profile', { method: 'PUT', body });
+      state.hasUnsavedProfile = false;
       await refreshMe();
       toast(first ? 'Profile saved — you can now apply for jobs!' : 'Profile updated');
       if (first) location.hash = '#/jobs';

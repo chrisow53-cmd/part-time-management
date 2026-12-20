@@ -81,6 +81,13 @@ export async function render() {
   if (shellFor !== key) { shell(); shellFor = key; }
 
   const path = location.hash.replace(/^#/, '') || '/';
+  if (state.hasUnsavedProfile && !path.startsWith('/profile')) {
+    if (!window.confirm('You have unsaved changes on your profile. Leave without saving?')) {
+      history.replaceState(null, '', '#/profile');
+      return;
+    }
+    state.hasUnsavedProfile = false;
+  }
   const role = state.user.role;
   const navItems = getNav(role);
   for (const a of $$('[data-nav]')) {
@@ -109,6 +116,9 @@ export async function render() {
 }
 
 window.addEventListener('hashchange', render);
+window.addEventListener('beforeunload', (e) => {
+  if (state.hasUnsavedProfile) { e.preventDefault(); e.returnValue = ''; }
+});
 window.addEventListener('unhandledrejection', (e) => toast(e.reason?.message || 'Something went wrong', 'error'));
 initQuickAddChips();
 

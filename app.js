@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { db, IS_CREW, DEFAULT_TERMS, DEFAULT_DEDUCTIONS, nowIso, hashPassword, verifyPassword } from './lib/db.js';
 import { RANKS, rankLevel, workerStats, allWorkerStats } from './lib/rank.js';
 import { saveFile, sendStoredFile } from './lib/storage.js';
-import { sendRulesAgreementEmail, sendWelcomeEmail, sendApplicationApprovedEmail } from './lib/email.js';
+import { sendRulesAgreementEmail, sendWelcomeEmail, sendApplicationApprovedEmail, sendPasswordResetEmail } from './lib/email.js';
 import { sendTelegramMessage, handleTelegramWebhook, TELEGRAM_BOT_TOKEN, DEFAULT_TELEGRAM_CHAT_ID } from './lib/telegram.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -276,6 +276,52 @@ app.post('/api/auth/login', route(async (req, res) => {
   const email = text(req.body.email, 200).toLowerCase();
   const user = await db.get('SELECT * FROM users WHERE email = ?', email);
   if (!user || !verifyPassword(String(req.body.password || ''), user.password)) fail(401, 'Wrong email or password.');
+  await startSession(req, res, user.id);
+  return { ok: true };
+}));
+
+app.post('/api/auth/forgot', route(async (req) => {
+  const email = text(req.body.email, 200).toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) fail(400, 'Please enter a valid email address.');
+  const user = await db.get('SELECT id, name, email FROM users WHERE email = ?', email);
+  if (!user) return { ok: true, sent: true, message: 'If that email is registered, a 6-digit reset code has been sent.' };
+  const code = String(crypto.randomInt(100000, 999999));
+  const expiresAt = Date.now() + 15 * 60 * 1000;
+  await db.run(
+    "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    `pw_reset:${user.id}`,
+    JSON.stringify({ code, expiresAt })
+  );
+  const mailRes = await sendPasswordResetEmail({ to: user.email, name: user.name, code }).catch(() => ({ ok: false }));
+  const emailConfigured = !!(process.env.RESEND_API_KEY || (process.env.SMTP_HOST && process.env.SMTP_USER));
+  return {
+    ok: true,
+    sent: emailConfigured && mailRes.ok,
+    message: emailConfigured
+      ? 'A 6-digit reset code has been sent to your email.'
+      : 'Email sending is not enabled on this server yet. Please ask your organiser/admin to help reset your password.',
+  };
+}));
+
+app.post('/api/auth/reset', route(async (req, res) => {
+  const email = text(req.body.email, 200).toLowerCase();
+  const code = text(req.body.code, 12).replace(/\s+/g, '');
+  const newPassword = String(req.body.password || '');
+  if (!/^\S+@\S+\.\S+$/.test(email)) fail(400, 'Please enter a valid email address.');
+  if (!/^\d{6}$/.test(code)) fail(400, 'Enter the 6-digit reset code.');
+  if (newPassword.length < 6) fail(400, 'New password must be at least 6 characters.');
+  const user = await db.get('SELECT id FROM users WHERE email = ?', email);
+  if (!user) fail(400, 'Invalid or expired reset code.');
+  const row = await db.get('SELECT value FROM app_settings WHERE key = ?', `pw_reset:${user.id}`);
+  let saved = null;
+  try { saved = row ? JSON.parse(row.value) : null; } catch { saved = null; }
+  if (!saved || saved.code !== code || Date.now() > Number(saved.expiresAt)) {
+    fail(400, 'Invalid or expired reset code. Please request a new one.');
+  }
+  await db.batch([
+    ['UPDATE users SET password = ? WHERE id = ?', hashPassword(newPassword), user.id],
+    ['DELETE FROM app_settings WHERE key = ?', `pw_reset:${user.id}`],
+  ]);
   await startSession(req, res, user.id);
   return { ok: true };
 }));
@@ -1162,6 +1208,14 @@ app.get('/api/applications/:id/quantities', need('worker'), route(async (req) =>
     totals[l.item_name] = (totals[l.item_name] || 0) + (l.count || 0);
   }
   return { logs, totals };
+}));
+
+app.delete('/api/applications/:id/quantities/:logId', need('worker'), route(async (req) => {
+  const app = await ownApplication(req);
+  if (app.checkout_at) fail(400, 'Quantity reporting is locked after check-out.');
+  const r = await db.run('DELETE FROM quantity_logs WHERE id = ? AND application_id = ? AND worker_id = ?', req.params.logId, app.id, req.user.id);
+  if (!r.changes) fail(404, 'Log entry not found.');
+  return { ok: true };
 }));
 
 app.get('/api/admin/events/:id/quantities', need('admin'), route(async (req) => {
