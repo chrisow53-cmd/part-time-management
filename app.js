@@ -45,6 +45,28 @@ app.use((req, _res, next) => {
 
 // Vercel caps request bodies at 4.5 MB, so uploads are kept under that.
 app.use(express.json({ limit: '4.4mb' }));
+
+const FRIDAY_ALLOWED_ORIGINS = (process.env.FRIDAY_ALLOWED_ORIGINS || 'http://localhost:5173,https://localhost:5173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  const allowAll = FRIDAY_ALLOWED_ORIGINS.includes('*');
+  if (origin && (allowAll || FRIDAY_ALLOWED_ORIGINS.includes(origin))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+  } else if (allowAll && !origin) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Friday-User-Email, X-Friday-Role-Id');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
 app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders(res, filePath) {
     if (filePath.endsWith('.js') || filePath.endsWith('.css') || filePath.endsWith('.html')) {
@@ -230,8 +252,45 @@ async function findApprovedOverlap(workerId, startAt, endAt, excludeAppId = null
 
 // ---------- auth ----------
 
+function timingSafeSecretMatch(provided, expected) {
+  if (!provided || !expected) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 app.use(async (req, _res, next) => {
   try {
+    const authHeader = req.headers.authorization || '';
+    const apiSecret = process.env.CARCHCREW_API_SECRET;
+    if (apiSecret && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      if (timingSafeSecretMatch(token, apiSecret)) {
+        const rawRoleId = req.get('x-friday-role-id');
+        const roleId = Number(rawRoleId);
+        if (!rawRoleId || !Number.isInteger(roleId) || roleId < 1 || roleId > 3) {
+          return next(new HttpError(403, 'You do not have access to this.'));
+        }
+        const fridayEmail = text(req.get('x-friday-user-email'), 200).toLowerCase();
+        let user = fridayEmail
+          ? await db.get('SELECT id, email, role, name, name_locked, can_organise FROM users WHERE lower(email) = ?', fridayEmail)
+          : null;
+        if (!user) {
+          user = await db.get("SELECT id, email, role, name, name_locked, can_organise FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1");
+        }
+        if (!user) {
+          user = await db.get('SELECT id, email, role, name, name_locked, can_organise FROM users ORDER BY id ASC LIMIT 1');
+        }
+        if (!user) {
+          return next(new HttpError(500, 'No admin user found in database.'));
+        }
+        req.user = { ...user, role: 'admin' };
+        req.fridayRoleId = roleId;
+        return next();
+      }
+    }
+
     const sid = parseCookies(req.headers.cookie).sid;
     if (sid) {
       req.user = (await db.get(`
@@ -248,6 +307,13 @@ app.use(async (req, _res, next) => {
 const need = (role) => (req, _res, next) => {
   if (!req.user) return next(new HttpError(401, 'Please log in.'));
   if (role && req.user.role !== role) return next(new HttpError(403, 'You do not have access to this.'));
+  next();
+};
+
+const needPayoutAdmin = (req, _res, next) => {
+  if (req.fridayRoleId !== undefined && req.fridayRoleId > 2) {
+    return next(new HttpError(403, 'Administrator access required for payouts.'));
+  }
   next();
 };
 
@@ -1803,7 +1869,7 @@ app.post('/api/admin/users/:id/unfreeze', need('admin'), route(async (req) => {
 
 // Deduct pay for breaking the event rules (late, wrong attire, poor work...). Amount 0 removes it.
 // Send items: [{label, amount}] (picked from the event's deduction list, or custom). An empty list removes it.
-app.post('/api/admin/applications/:id/deduct', need('admin'), route(async (req) => {
+app.post('/api/admin/applications/:id/deduct', need('admin'), needPayoutAdmin, route(async (req) => {
   const { app } = await appForAdmin(req);
   if (app.status !== 'approved') fail(400, 'You can only deduct from approved crew.');
   if (app.paid_at) fail(400, 'This person is already marked as paid. Undo that first to change the deduction.');
@@ -1823,7 +1889,7 @@ app.post('/api/admin/applications/:id/deduct', need('admin'), route(async (req) 
 }));
 
 // Adjust pay: deduction (negative), bonus (positive), notes, and calculation breakdown
-app.post('/api/admin/applications/:id/adjust', need('admin'), route(async (req) => {
+app.post('/api/admin/applications/:id/adjust', need('admin'), needPayoutAdmin, route(async (req) => {
   const { app, event } = await appForAdmin(req);
   if (app.status !== 'approved') fail(400, 'You can only adjust pay for approved crew.');
   if (app.paid_at) fail(400, 'This person is already marked as paid. Undo payment first to adjust pay.');
@@ -1849,7 +1915,7 @@ app.post('/api/admin/applications/:id/adjust', need('admin'), route(async (req) 
 }));
 
 // Record that the organiser has paid this person (with custom payment date support).
-app.post('/api/admin/applications/:id/paid', need('admin'), route(async (req) => {
+app.post('/api/admin/applications/:id/paid', need('admin'), needPayoutAdmin, route(async (req) => {
   const { app } = await appForAdmin(req);
   if (app.status !== 'approved') fail(400, 'Only approved crew can be marked as paid.');
   const paid = Boolean(req.body.paid);
@@ -1859,7 +1925,7 @@ app.post('/api/admin/applications/:id/paid', need('admin'), route(async (req) =>
 }));
 
 // Bulk mark multiple approved crew applications as paid (with custom payment date support).
-app.post('/api/admin/applications/bulk-paid', need('admin'), route(async (req) => {
+app.post('/api/admin/applications/bulk-paid', need('admin'), needPayoutAdmin, route(async (req) => {
   const rawIds = Array.isArray(req.body.ids) ? req.body.ids : [];
   const ids = [...new Set(rawIds.map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0))];
   if (!ids.length) fail(400, 'Select at least one shift to mark as paid.');
@@ -2076,7 +2142,7 @@ function generateExcelXml(event, crewList) {
 </Workbook>`;
 }
 
-app.get('/api/admin/events/:id/export/payouts.xls', need('admin'), async (req, res, next) => {
+app.get('/api/admin/events/:id/export/payouts.xls', need('admin'), needPayoutAdmin, async (req, res, next) => {
   try {
     const event = await ownEvent(req);
     const crew = await db.all(`
@@ -2231,7 +2297,7 @@ async function getPayoutRows(_organiserId, { eventId = null, paid = false } = {}
   return { items: enriched, allCount: enriched.length, events: [...eventsMap.values()] };
 }
 
-app.get('/api/admin/unpaid-payouts', need('admin'), route(async (req) => {
+app.get('/api/admin/unpaid-payouts', need('admin'), needPayoutAdmin, route(async (req) => {
   const eventId = req.query.event_id ? int(req.query.event_id) : null;
   const [unpaid, paid] = await Promise.all([
     getPayoutRows(req.user.id, { eventId, paid: false }),
@@ -2240,7 +2306,7 @@ app.get('/api/admin/unpaid-payouts', need('admin'), route(async (req) => {
   return { ...unpaid, paidItems: paid.items, paidEvents: paid.events };
 }));
 
-app.get('/api/admin/unpaid-payouts/export.xls', need('admin'), async (req, res, next) => {
+app.get('/api/admin/unpaid-payouts/export.xls', need('admin'), needPayoutAdmin, async (req, res, next) => {
   try {
     const eventId = req.query.event_id ? int(req.query.event_id) : null;
     const isPaid = req.query.status === 'paid';
