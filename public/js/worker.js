@@ -956,22 +956,40 @@ async function shifts(view, { liveMode = false, prefetched } = {}) {
 
       <!-- TOP SECTION: Financial Summary Cards -->
       <section class="finance-grid" aria-label="Financial Summary">
-        <div class="finance-card finance-card-pending">
-          <div class="finance-icon">${raw(icons.hourglass)}</div>
-          <div class="finance-body">
-            <span class="finance-label">Pending Payout</span>
-            <span class="finance-amount">${money(pendingPayout)}</span>
-            <span class="finance-sub">${pendingCount} shift${pendingCount === 1 ? '' : 's'} awaiting disbursement</span>
+        <a href="#/history" class="finance-card finance-card-pending">
+          <div class="finance-top">
+            <span class="finance-title">
+              <span class="finance-icon">${raw(icons.hourglass)}</span>
+              <span class="finance-label">Pending Payout</span>
+            </span>
+            <span class="finance-pill">${pendingCount} shift${pendingCount === 1 ? '' : 's'}</span>
           </div>
-        </div>
-        <div class="finance-card finance-card-received">
-          <div class="finance-icon">${raw(icons.checkCircle)}</div>
-          <div class="finance-body">
-            <span class="finance-label">Received Payout</span>
-            <span class="finance-amount">${money(receivedPayout)}</span>
-            <span class="finance-sub">${receivedCount} shift${receivedCount === 1 ? '' : 's'} paid to your account</span>
+          <div class="finance-amount">
+            <span class="finance-cur">${state.meta.currency || 'RM'}</span>
+            <span class="finance-val">${Number(pendingPayout).toLocaleString(undefined, { minimumFractionDigits: Number(pendingPayout) % 1 ? 2 : 0, maximumFractionDigits: 2 })}</span>
           </div>
-        </div>
+          <div class="finance-foot">
+            <span class="finance-sub">Awaiting disbursement</span>
+            <span class="finance-link">History ${raw(icons.chevronRight)}</span>
+          </div>
+        </a>
+        <a href="#/history" class="finance-card finance-card-received">
+          <div class="finance-top">
+            <span class="finance-title">
+              <span class="finance-icon">${raw(icons.checkCircle)}</span>
+              <span class="finance-label">Received Payout</span>
+            </span>
+            <span class="finance-pill">${receivedCount} shift${receivedCount === 1 ? '' : 's'}</span>
+          </div>
+          <div class="finance-amount">
+            <span class="finance-cur">${state.meta.currency || 'RM'}</span>
+            <span class="finance-val">${Number(receivedPayout).toLocaleString(undefined, { minimumFractionDigits: Number(receivedPayout) % 1 ? 2 : 0, maximumFractionDigits: 2 })}</span>
+          </div>
+          <div class="finance-foot">
+            <span class="finance-sub">Paid to your account</span>
+            <span class="finance-link">History ${raw(icons.chevronRight)}</span>
+          </div>
+        </a>
       </section>
 
       ${needsPayDetails ? html`<div class="callout callout-warn pay-callout">${raw(icons.cash)}
