@@ -49,7 +49,7 @@ Demo logins (password `demo1234`): `admin@demo.test` (organiser), `worker@demo.t
 | `TURSO_DATABASE_URL` | — | Production database (Turso). If set, used instead of the local file |
 | `TURSO_AUTH_TOKEN` | — | Token for the Turso database |
 | `BLOB_STORE_ID` / `BLOB_READ_WRITE_TOKEN` | — | Production file storage (Vercel Blob). Added automatically when you connect a Blob store |
-| `CARCHCREW_API_SECRET` | — | Shared Bearer secret for server-to-server / SSO requests from `friday-v3` |
+| `CARCHCREW_API_SECRET` | — | Shared Bearer secret for server-to-server / SSO requests from `friday-v3` (also falls back to `FRIDAY_API_SECRET`) |
 | `FRIDAY_ALLOWED_ORIGINS` | `http://localhost:5173,https://localhost:5173` | Comma-separated allowed CORS origins for `friday-v3` (set `*` only if explicitly desired) |
 
 ## Rules worth knowing

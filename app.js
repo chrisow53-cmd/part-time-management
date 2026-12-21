@@ -263,7 +263,7 @@ function timingSafeSecretMatch(provided, expected) {
 app.use(async (req, _res, next) => {
   try {
     const authHeader = req.headers.authorization || '';
-    const apiSecret = process.env.CARCHCREW_API_SECRET;
+    const apiSecret = process.env.CARCHCREW_API_SECRET || process.env.FRIDAY_API_SECRET;
     if (apiSecret && authHeader.startsWith('Bearer ')) {
       const token = authHeader.slice(7).trim();
       if (timingSafeSecretMatch(token, apiSecret)) {
